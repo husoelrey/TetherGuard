@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TetherGuard Router Panel</title>
+<style>
+  :root{--bg:#0b111b;--card:#151f2e;--hi:#1b273a;--txt:#e6edf6;--mut:#9fb0c7;--pri:#38bdf8;--ok:#34d399;--err:#f87171}
+  *{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  body{margin:0;background:var(--bg);color:var(--txt);padding:16px;max-width:760px;margin-inline:auto}
+  h1{font-size:1.3rem;margin:0 0 4px}
+  .sub{color:var(--mut);font-size:.85rem;margin-bottom:14px}
+  .card{background:var(--card);border-radius:18px;padding:16px;margin-bottom:12px}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .val{font-size:1.25rem;font-weight:700;color:var(--pri)}
+  .bar{height:10px;background:#223148;border-radius:8px;overflow:hidden;margin:10px 0}
+  .fill{height:100%;background:var(--pri);transition:width .3s}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+  button{background:var(--hi);color:var(--txt);border:1px solid #33445e;border-radius:10px;padding:7px 12px;cursor:pointer;font-weight:600}
+  button.pri{background:var(--pri);color:#062030;border-color:var(--pri)}
+  button.err{background:#4a181b;color:#ffdad9;border-color:#7f1d1d}
+  input[type=range]{width:100%;accent-color:var(--pri)}
+  input[type=number],input[type=password],input[type=text],select{background:var(--hi);color:var(--txt);border:1px solid #33445e;border-radius:10px;padding:8px 10px}
+  .dev{padding:10px 0;border-top:1px solid #223148}
+  .dev:first-child{border-top:none}
+  .badge{font-size:.75rem;padding:2px 8px;border-radius:999px;background:#223148;color:var(--mut)}
+  .badge.on{background:#0c3a52;color:#7dd3fc}
+  .badge.blk{background:#4a181b;color:#fca5a5}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+  <div class="row">
+    <div><h1>TetherGuard</h1><div class="sub" id="subtitle">Remote Router Dashboard</div></div>
+    <div class="row">
+      <button onclick="toggleUnit()" id="unitBtn">Mbps</button>
+      <button onclick="logout()" id="lockBtn" class="hidden">Lock</button>
+    </div>
+  </div>
+
+  <div id="authCard" class="card">
+    <div style="font-weight:600;margin-bottom:8px">Enter Access PIN</div>
+    <div class="row">
+      <input id="pinInput" type="password" inputmode="numeric" placeholder="PIN" style="flex:1">
+      <button class="pri" onclick="login()">Unlock</button>
+    </div>
+    <div id="authErr" style="color:var(--err);font-size:.85rem;margin-top:8px"></div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="card">
+      <div class="row">
+        <div>
+          <div style="font-weight:700">Live Speed &amp; Master Limit</div>
+          <div class="sub" style="margin:2px 0 0" id="liveRate">DL 0 · UL 0</div>
+        </div>
+        <button id="masterBtn" onclick="toggleMaster()">Limits ON</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div>
+          <div style="font-weight:700">Monthly Quota</div>
+          <div class="sub" style="margin:2px 0 0" id="quotaText">0 / 80 GB</div>
+        </div>
+        <div class="val" id="quotaPct">0%</div>
+      </div>
+      <div class="bar"><div class="fill" id="quotaFill" style="width:0%"></div></div>
+      <div class="sub" style="margin:0" id="catBreakdown"></div>
+    </div>
+
+    <div class="card" id="limitCards"></div>
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px">Tethered Devices</div>
+      <div id="devicesList" class="sub">No devices yet</div>
+    </div>
+  </div>
+
+<script>
+let pin = localStorage.getItem('tg_pin') || '';
+let state = null;
+let timer = null;
+
+function esc(s){
+  return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtBytes(b){
+  if(b>=1073741824) return (b/1073741824).toFixed(2)+' GB';
+  if(b>=1048576) return (b/1048576).toFixed(1)+' MB';
+  if(b>=1024) return Math.round(b/1024)+' KB';
+  return b+' B';
+}
+function fmtRate(bps, unit){
+  if(unit==='KBPS'){
+    if(bps>=1048576) return (bps/1048576).toFixed(2)+' MB/s';
+    if(bps>=1024) return Math.round(bps/1024)+' KB/s';
+    return bps+' B/s';
+  }
+  const bits = bps*8;
+  if(bits>=1e6) return (bits/1e6).toFixed(1)+' Mbps';
+  return Math.round(bits/1e3)+' Kbps';
+}
+function fmtLimit(kbps, unit){
+  if(!kbps) return 'Unlimited';
+  return unit==='KBPS' ? kbps+' KB/s' : +(kbps/125).toFixed(1)+' Mbps';
+}
+
+async function api(path, body){
+  const opts = {method: body ? 'POST' : 'GET', headers: {'X-TetherGuard-Pin': pin}};
+  if(body){ opts.headers['Content-Type']='application/json'; opts.body=JSON.stringify(body); }
+  const r = await fetch(path, opts);
+  if(r.status===401){ logout('Invalid PIN'); throw new Error('401'); }
+  return r.json();
+}
+
+async function login(){
+  pin = document.getElementById('pinInput').value.trim();
+  if(!pin) return;
+  try{
+    state = await api('/api/state');
+    localStorage.setItem('tg_pin', pin);
+    document.getElementById('authCard').classList.add('hidden');
+    document.getElementById('app').classList.remove('hidden');
+    document.getElementById('lockBtn').classList.remove('hidden');
+    document.getElementById('authErr').textContent='';
+    render();
+    if(timer) clearInterval(timer);
+    timer = setInterval(refresh, 3000);
+  }catch(e){}
+}
+
+function logout(msg){
+  if(timer) clearInterval(timer);
+  localStorage.removeItem('tg_pin');
+  pin='';
+  document.getElementById('authCard').classList.remove('hidden');
+  document.getElementById('app').classList.add('hidden');
+  document.getElementById('lockBtn').classList.add('hidden');
+  document.getElementById('authErr').textContent = msg || '';
+}
+
+async function refresh(){
+  if(!pin) return;
+  try{ state = await api('/api/state'); render(); }catch(e){}
+}
+
+async function patchPolicy(obj){
+  state = await api('/api/policy', obj);
+  render();
+}
+async function patchDevice(obj){
+  state = await api('/api/device', obj);
+  render();
+}
+function toggleMaster(){ patchPolicy({masterEnabled: !state.policy.masterEnabled}); }
+function toggleUnit(){ patchPolicy({speedUnit: state.speedUnit==='MBPS' ? 'KBPS' : 'MBPS'}); }
+
+function renderLimitSection(key, title, enabled, kbps){
+  const u = state.speedUnit;
+  const presets = [625,1250,2500,6250];
+  const valNum = u==='KBPS' ? kbps : +(kbps/125).toFixed(1);
+  return `
+    <div style="padding:10px 0;border-top:1px solid #223148">
+      <div class="row">
+        <div><strong>${title}</strong><div class="val">${enabled ? fmtLimit(kbps,u) : 'Unlimited'}</div></div>
+        <button class="${enabled?'pri':''}" onclick="patchPolicy({${key}Enabled:${!enabled}})">${enabled?'Enabled':'Off'}</button>
+      </div>
+      ${enabled ? `
+        <input type="range" min="125" max="12500" step="125" value="${Math.min(12500,Math.max(125,kbps))}"
+          onchange="patchPolicy({${key}LimitKbps: Number(this.value)})">
+        <div class="chips">
+          ${presets.map(p=>`<button class="${kbps===p?'pri':''}" onclick="patchPolicy({${key}LimitKbps:${p}})">${fmtLimit(p,u)}</button>`).join('')}
+        </div>
+        <div class="row" style="margin-top:6px">
+          <input id="in_${key}" type="number" step="any" value="${valNum}" style="flex:1">
+          <button onclick="applyExact('${key}')">Set ${u==='KBPS'?'KB/s':'Mbps'}</button>
+        </div>
+      ` : ''}
+    </div>`;
+}
+
+function applyExact(key){
+  const raw = parseFloat(document.getElementById('in_'+key).value);
+  if(isNaN(raw) || raw<=0) return;
+  const kbps = state.speedUnit==='KBPS' ? Math.round(raw) : Math.round(raw*125);
+  patchPolicy({[key+'LimitKbps']: kbps});
+}
+
+function promptDeviceLimit(mac, currentKbps){
+  const u = state.speedUnit;
+  const cur = currentKbps ? (u==='KBPS' ? currentKbps : +(currentKbps/125).toFixed(1)) : 0;
+  const v = prompt('Custom limit in ' + (u==='KBPS' ? 'KB/s' : 'Mbps') + ' (0 = shared):', cur);
+  if(v === null) return;
+  const n = parseFloat(v) || 0;
+  const kbps = n <= 0 ? 0 : (u==='KBPS' ? Math.round(n) : Math.round(n*125));
+  patchDevice({mac, customLimitKbps: kbps});
+}
+
+function render(){
+  if(!state) return;
+  const u = state.speedUnit;
+  document.getElementById('unitBtn').textContent = u==='KBPS' ? 'KB/s' : 'Mbps';
+  document.getElementById('liveRate').textContent = `DL ${fmtRate(state.liveRxBps,u)} · UL ${fmtRate(state.liveTxBps,u)}`;
+  const mBtn = document.getElementById('masterBtn');
+  mBtn.textContent = state.policy.masterEnabled ? 'Limits ON' : 'Paused';
+  mBtn.className = state.policy.masterEnabled ? 'pri' : '';
+
+  const limitB = Math.max(1, state.monthlyQuotaGb * 1073741824);
+  const pct = Math.min(100, Math.round((state.monthTotalBytes/limitB)*100));
+  document.getElementById('quotaText').textContent = `${fmtBytes(state.monthTotalBytes)} of ${state.monthlyQuotaGb} GB · ${state.daysUntilReset}d left`;
+  document.getElementById('quotaPct').textContent = pct+'%';
+  document.getElementById('quotaFill').style.width = pct+'%';
+  const b = state.breakdown;
+  document.getElementById('catBreakdown').textContent =
+    `PC ${fmtBytes(b.pc)} · Phone ${fmtBytes(b.phone)} · Tablet ${fmtBytes(b.tablet)} · This Device ${fmtBytes(b.thisDevice)}`;
+
+  const p = state.policy;
+  document.getElementById('limitCards').innerHTML =
+    renderLimitSection('global','Global Device Limit',p.globalEnabled,p.globalLimitKbps) +
+    renderLimitSection('hotspot','Wi-Fi Hotspot Limit',p.hotspotEnabled,p.hotspotLimitKbps) +
+    renderLimitSection('usb','USB Tethering Limit',p.usbEnabled,p.usbLimitKbps);
+
+  const list = document.getElementById('devicesList');
+  if(!state.devices.length){ list.innerHTML='No tethered devices yet.'; return; }
+  list.innerHTML = state.devices.map(d=>`
+    <div class="dev">
+      <div class="row">
+        <div>
+          <strong>${esc(d.displayName)}</strong>
+          <span class="badge ${d.isOnline?'on':''}">${d.isOnline?'Online':'Offline'}</span>
+          ${d.isBlocked?'<span class="badge blk">Blocked</span>':''}
+          <div class="sub" style="margin:2px 0 0">${esc(d.category)} · ${esc(d.connectionType)} · ${esc(d.ip || d.mac)}</div>
+        </div>
+        <div style="text-align:right">
+          <div><strong>${fmtBytes(d.monthBytes)}</strong></div>
+          <div class="sub" style="margin:0">Today ${fmtBytes(d.todayBytes)}</div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="${d.isBlocked?'pri':'err'}" onclick="patchDevice({mac:'${esc(d.mac)}',isBlocked:${!d.isBlocked}})">
+          ${d.isBlocked?'Unblock':'Block'}
+        </button>
+        <button onclick="promptDeviceLimit('${esc(d.mac)}', ${d.customLimitKbps})">
+          Limit: ${d.customLimitKbps ? fmtLimit(d.customLimitKbps,u) : 'Shared'}
+        </button>
+      </div>
+    </div>
+  `).join('');
+}
+
+document.getElementById('pinInput').addEventListener('keydown', e => { if(e.key==='Enter') login(); });
+if(pin){ document.getElementById('pinInput').value=pin; login(); }
+</script>
+</body>
+</html>
