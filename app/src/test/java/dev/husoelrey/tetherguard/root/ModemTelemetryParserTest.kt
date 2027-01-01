@@ -13,6 +13,7 @@ class ModemTelemetryParserTest {
         AC powered: false
         USB powered: true
         Wireless powered: false
+        Max charging voltage: 5000000
         status: 2
         level: 84
         voltage: 4210

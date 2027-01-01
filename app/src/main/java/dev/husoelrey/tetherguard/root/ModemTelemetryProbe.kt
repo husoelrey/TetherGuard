@@ -53,10 +53,10 @@ class ModemTelemetryProbe(
       val acPowered = bat.contains("AC powered: true")
       val usbPowered = bat.contains("USB powered: true")
       val wirelessPowered = bat.contains("Wireless powered: true")
-      val batStatus = Regex("""status:\s*(\d+)""").find(bat)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-      val level = Regex("""level:\s*(\d+)""").find(bat)?.groupValues?.get(1)?.toIntOrNull() ?: -1
-      val voltage = Regex("""voltage:\s*(\d+)""").find(bat)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-      val tempTenths = Regex("""temperature:\s*(-?\d+)""").find(bat)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+      val batStatus = Regex("""^\s*status:\s*(\d+)""", RegexOption.MULTILINE).find(bat)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+      val level = Regex("""^\s*level:\s*(\d+)""", RegexOption.MULTILINE).find(bat)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+      val voltage = Regex("""^\s*voltage:\s*(\d+)""", RegexOption.MULTILINE).find(bat)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+      val tempTenths = Regex("""^\s*temperature:\s*(-?\d+)""", RegexOption.MULTILINE).find(bat)?.groupValues?.get(1)?.toIntOrNull() ?: 0
       val chargingSource = when {
         batStatus == 5 -> "Full"
         acPowered -> "AC"
