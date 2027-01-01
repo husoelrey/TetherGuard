@@ -25,19 +25,19 @@ class ModemTelemetryParserTest {
       ===UP===
       7985.42 29100.11
       ===PROP===
-      op=VIVACOM
+      op=CarrierLTE
       sim=LOADED
       ===TEL===
-          mServiceState={mVoiceRegState=0(IN_SERVICE), mDataRegState=0(IN_SERVICE), mOperatorAlphaLong=VIVACOM, getRilVoiceRadioTechnology=14(LTE), getRilDataRadioTechnology=14(LTE), cellIdentity=CellIdentityLte:{ mBands=[3, 7] }}
+          mServiceState={mVoiceRegState=0(IN_SERVICE), mDataRegState=0(IN_SERVICE), mOperatorAlphaLong=CarrierLTE, getRilVoiceRadioTechnology=14(LTE), getRilDataRadioTechnology=14(LTE), cellIdentity=CellIdentityLte:{ mBands=[3, 7] }}
           mSignalStrength=SignalStrength:{mLte=CellSignalStrengthLte: rssi=-61 rsrp=-91 rsrq=-9 rssnr=160 cqi=12 level=4,mNr=CellSignalStrengthNr:{ ssRsrp = 2147483647 }}
     """.trimIndent()
 
-    val tel = ModemTelemetryProbe.parseProbeOutput(sample, tailscaleIp = "100.77.201.50", hotspotActive = true)
+    val tel = ModemTelemetryProbe.parseProbeOutput(sample, tailscaleIp = "100.64.10.20", hotspotActive = true)
     assertEquals(84, tel.batteryLevel)
     assertEquals(34.5, tel.batteryTempC, 0.01)
     assertEquals(4210, tel.batteryVoltageMv)
     assertEquals("USB", tel.chargingSource)
-    assertEquals("VIVACOM", tel.operatorName)
+    assertEquals("CarrierLTE", tel.operatorName)
     assertEquals("LTE", tel.networkType)
     assertEquals("B3+B7", tel.lteBand)
     assertEquals(-91, tel.rsrpDbm)
@@ -45,7 +45,7 @@ class ModemTelemetryParserTest {
     assertEquals(16, tel.sinrDb)
     assertEquals(4, tel.signalBars)
     assertEquals(7985L, tel.uptimeSeconds)
-    assertEquals("100.77.201.50", tel.tailscaleIp)
+    assertEquals("100.64.10.20", tel.tailscaleIp)
     assertEquals(true, tel.hotspotActive)
   }
 

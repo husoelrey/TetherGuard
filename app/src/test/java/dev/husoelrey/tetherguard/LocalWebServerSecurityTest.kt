@@ -13,7 +13,7 @@ class LocalWebServerSecurityTest {
     assertTrue(LocalWebServer.isAllowedClientAddress(InetAddress.getByName("127.0.0.1")))
     assertTrue(LocalWebServer.isAllowedClientAddress(InetAddress.getByName("192.168.43.12")))
     assertTrue(LocalWebServer.isAllowedClientAddress(InetAddress.getByName("10.0.0.5")))
-    assertTrue(LocalWebServer.isAllowedClientAddress(InetAddress.getByName("100.77.201.50")))
+    assertTrue(LocalWebServer.isAllowedClientAddress(InetAddress.getByName("100.64.10.20")))
     assertTrue(LocalWebServer.isAllowedClientAddress(InetAddress.getByName("100.127.255.1")))
     assertFalse(LocalWebServer.isAllowedClientAddress(InetAddress.getByName("8.8.8.8")))
     assertFalse(LocalWebServer.isAllowedClientAddress(InetAddress.getByName("1.1.1.1")))

@@ -22,7 +22,7 @@ class NetworkAndTrafficEngineTest {
       ifb0             DOWN
       ifb1             DOWN
       wlan0            UP             192.168.1.110/24
-      tun1             UNKNOWN        100.77.201.50/32 fd7a:115c:a1e0::1/128
+      tun1             UNKNOWN        100.64.10.20/32 fd7a:115c:a1e0::1/128
       ap0              UP             192.168.43.1/24
       rndis0           UP             192.168.42.129/24
     """.trimIndent()
@@ -31,7 +31,7 @@ class NetworkAndTrafficEngineTest {
     assertEquals(listOf("ccmni0"), snap.mobileIfaces)
     assertEquals(listOf("ap0"), snap.hotspotIfaces)
     assertEquals(listOf("rndis0"), snap.usbIfaces)
-    assertEquals("100.77.201.50", snap.tailscaleIp)
+    assertEquals("100.64.10.20", snap.tailscaleIp)
     assertEquals("192.168.43.1", snap.hotspotIp)
     assertTrue(snap.ifb0Present)
     assertTrue(snap.ifb1Present)
@@ -47,7 +47,7 @@ class NetworkAndTrafficEngineTest {
       192.168.1.1 dev wlan0 lladdr 9c:a2:f4:be:08:8b REACHABLE
     """.trimIndent()
     val leases = """
-      1739869999 48:51:b7:11:22:33 192.168.43.25 DESKTOP-VARNA *
+      1739869999 48:51:b7:11:22:33 192.168.43.25 DESKTOP-LAB *
       1739869999 6e:a0:25:60:00:a5 192.168.43.44 MatePad-DBR-W09 *
     """.trimIndent()
 
@@ -66,7 +66,7 @@ class NetworkAndTrafficEngineTest {
 
     val pc = clients.first { it.mac == "48:51:b7:11:22:33" }
     assertEquals(DeviceCategory.PC, pc.guessedCategory)
-    assertEquals("DESKTOP-VARNA", pc.hostname)
+    assertEquals("DESKTOP-LAB", pc.hostname)
 
     val tablet = clients.first { it.mac == "6e:a0:25:60:00:a5" }
     assertEquals(DeviceCategory.TABLET, tablet.guessedCategory)
