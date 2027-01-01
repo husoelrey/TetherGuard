@@ -13,6 +13,7 @@ import dev.husoelrey.tetherguard.model.SpeedFormat
 import dev.husoelrey.tetherguard.model.TetherGuardUiState
 import dev.husoelrey.tetherguard.model.TrackedDevice
 import dev.husoelrey.tetherguard.model.TrafficCounters
+import dev.husoelrey.tetherguard.root.ModemTelemetryProbe
 import dev.husoelrey.tetherguard.root.PersistentRootShell
 import dev.husoelrey.tetherguard.root.TrafficControlEngine
 import java.util.Locale
@@ -45,7 +46,9 @@ class TetherGuardController(
   private val db = UsageDatabase(appContext)
   private val shell = PersistentRootShell()
   private val engine = TrafficControlEngine(shell)
+  private val telemetryProbe = ModemTelemetryProbe(shell)
   private val syncMutex = Mutex()
+  private var lastTelemetrySampleMs: Long = 0L
 
   private var webServer: WebServerBridge? = null
   private var monitorJob: Job? = null
@@ -63,14 +66,16 @@ class TetherGuardController(
   )
   val uiState: StateFlow<TetherGuardUiState> = _uiState.asStateFlow()
 
-  init {
+    init {
     webServer = webServerFactory(this)
     scope.launch {
       refreshFromDatabaseOnly()
       val snap = engine.discoverSnapshot()
       lastSnapshot = snap
       val diag = engine.probeDiagnostics(snap, webServer?.isRunning() == true)
-      _uiState.update { it.copy(diagnostics = diag) }
+      val tel = telemetryProbe.probe(snap)
+      lastTelemetrySampleMs = System.currentTimeMillis()
+      _uiState.update { it.copy(diagnostics = diag, telemetry = tel) }
     }
   }
 
@@ -303,6 +308,17 @@ class TetherGuardController(
     var totalClientRxDelta = 0L
     var totalClientTxDelta = 0L
 
+    val shouldSampleTel = forceApply || (nowMs - lastTelemetrySampleMs >= 6_000L)
+    val latestTelemetry = if (shouldSampleTel) {
+      lastTelemetrySampleMs = nowMs
+      telemetryProbe.probe(snapshot)
+    } else {
+      _uiState.value.telemetry.copy(
+        tailscaleIp = snapshot.tailscaleIp,
+        hotspotActive = snapshot.hotspotIfaces.isNotEmpty()
+      )
+    }
+
     if (lastSampleTimeMs > 0L) {
       for ((mac, curr) in devCounters) {
         val prev = lastDeviceCounters[mac]
@@ -352,6 +368,7 @@ class TetherGuardController(
       _uiState.update {
         it.copy(
           diagnostics = diag,
+          telemetry = latestTelemetry,
           devices = finalDevices,
           thisDeviceToday = selfToday,
           thisDeviceMonth = selfMonth,
@@ -376,6 +393,7 @@ class TetherGuardController(
       _uiState.update {
         it.copy(
           diagnostics = diag,
+          telemetry = latestTelemetry,
           devices = finalDevices,
           thisDeviceToday = selfToday,
           thisDeviceMonth = selfMonth,

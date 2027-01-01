@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TetherGuard Router Panel</title>
 <style>
-  :root{--bg:#0b111b;--card:#151f2e;--hi:#1b273a;--txt:#e6edf6;--mut:#9fb0c7;--pri:#38bdf8;--ok:#34d399;--err:#f87171}
+  :root{--bg:#0b111b;--card:#151f2e;--hi:#1b273a;--txt:#e6edf6;--mut:#9fb0c7;--pri:#38bdf8;--ok:#34d399;--warn:#fbbf24;--err:#f87171}
   *{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
   body{margin:0;background:var(--bg);color:var(--txt);padding:16px;max-width:760px;margin-inline:auto}
   h1{font-size:1.3rem;margin:0 0 4px}
@@ -16,6 +16,12 @@
   .bar{height:10px;background:#223148;border-radius:8px;overflow:hidden;margin:10px 0}
   .fill{height:100%;background:var(--pri);transition:width .3s}
   .chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-top:10px}
+  .stat{background:var(--hi);border-radius:12px;padding:10px 12px}
+  .stat .k{font-size:.74rem;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
+  .stat .v{font-size:1.02rem;font-weight:700;margin-top:3px}
+  .stat .s{font-size:.76rem;color:var(--mut);margin-top:2px}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .err{color:var(--err)}
   button{background:var(--hi);color:var(--txt);border:1px solid #33445e;border-radius:10px;padding:7px 12px;cursor:pointer;font-weight:600}
   button.pri{background:var(--pri);color:#062030;border-color:var(--pri)}
   button.err{background:#4a181b;color:#ffdad9;border-color:#7f1d1d}
@@ -48,6 +54,17 @@
   </div>
 
   <div id="app" class="hidden">
+    <div class="card">
+      <div class="row">
+        <div>
+          <div style="font-weight:700">Modem Status &amp; Signal</div>
+          <div class="sub" style="margin:2px 0 0" id="modemMeta">GM 22 Plus · Loading…</div>
+        </div>
+        <button id="ttlBtn" onclick="toggleTtl()">TTL 65: Off</button>
+      </div>
+      <div class="grid" id="modemGrid"></div>
+    </div>
+
     <div class="card">
       <div class="row">
         <div>
@@ -106,6 +123,15 @@ function fmtLimit(kbps, unit){
   if(!kbps) return 'Unlimited';
   return unit==='KBPS' ? kbps+' KB/s' : +(kbps/125).toFixed(1)+' Mbps';
 }
+function fmtUptime(sec){
+  sec = Math.max(0, Number(sec||0));
+  const d = Math.floor(sec/86400);
+  const h = Math.floor((sec%86400)/3600);
+  const m = Math.floor((sec%3600)/60);
+  if(d>0) return `${d}d ${h}h ${m}m`;
+  if(h>0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
 
 async function api(path, body){
   const opts = {method: body ? 'POST' : 'GET', headers: {'X-TetherGuard-Pin': pin}};
@@ -155,7 +181,62 @@ async function patchDevice(obj){
   render();
 }
 function toggleMaster(){ patchPolicy({masterEnabled: !state.policy.masterEnabled}); }
+function toggleTtl(){ patchPolicy({ttlBypassEnabled: !state.policy.ttlBypassEnabled}); }
 function toggleUnit(){ patchPolicy({speedUnit: state.speedUnit==='MBPS' ? 'KBPS' : 'MBPS'}); }
+
+function renderModemTelemetry(){
+  const t = state.telemetry || {};
+  const ttlBtn = document.getElementById('ttlBtn');
+  ttlBtn.textContent = state.policy.ttlBypassEnabled ? 'TTL 65: ON' : 'TTL 65: Off';
+  ttlBtn.className = state.policy.ttlBypassEnabled ? 'pri' : '';
+
+  const tsText = t.tailscaleIp ? `Tailscale ${t.tailscaleIp}` : 'Local only';
+  document.getElementById('modemMeta').textContent =
+    `Up ${fmtUptime(t.uptimeSeconds)} · ${tsText} · ${t.onlineClients || 0} clients online`;
+
+  const batCls = t.batteryLevel >= 0 && t.batteryLevel <= 20 ? 'err' : (t.batteryLevel <= 40 ? 'warn' : 'ok');
+  const tempVal = Number(t.batteryTempC || 0);
+  const tempCls = tempVal >= 42 ? 'err' : (tempVal >= 38 ? 'warn' : 'ok');
+  const batText = t.batteryLevel >= 0 ? `${t.batteryLevel}%` : '—';
+  const batSub = `${esc(t.chargingSource || 'Battery')} · ${tempVal.toFixed(1)}°C`;
+
+  const opTitle = t.operatorName || t.networkType || 'No SIM';
+  const bandPart = t.lteBand ? ` ${t.lteBand}` : '';
+  const netVal = t.networkType ? `${esc(t.networkType)}${esc(bandPart)}` : 'Standby';
+  let rfSub = esc(opTitle);
+  if (t.rsrpDbm !== null && t.rsrpDbm !== undefined) {
+    rfSub = `RSRP ${t.rsrpDbm} dBm` + (t.sinrDb !== null && t.sinrDb !== undefined ? ` · SINR ${t.sinrDb} dB` : '');
+  } else if (t.simState === 'ABSENT') {
+    rfSub = 'SIM not inserted';
+  }
+  const rfCls = t.rsrpDbm == null ? '' : (t.rsrpDbm >= -95 ? 'ok' : (t.rsrpDbm >= -108 ? 'warn' : 'err'));
+
+  const ramGbUsed = ((t.memUsedMb || 0) / 1024).toFixed(1);
+  const ramGbTotal = ((t.memTotalMb || 0) / 1024).toFixed(1);
+
+  document.getElementById('modemGrid').innerHTML = `
+    <div class="stat">
+      <div class="k">Battery &amp; Thermal</div>
+      <div class="v ${batCls}">${batText} <span class="${tempCls}" style="font-size:.86rem">${tempVal.toFixed(1)}°C</span></div>
+      <div class="s">${esc(t.chargingSource || 'Battery')}${t.batteryVoltageMv ? ` · ${(t.batteryVoltageMv/1000).toFixed(2)}V` : ''}</div>
+    </div>
+    <div class="stat">
+      <div class="k">Cellular / LTE</div>
+      <div class="v ${rfCls}">${netVal}</div>
+      <div class="s">${rfSub}</div>
+    </div>
+    <div class="stat">
+      <div class="k">Hotspot &amp; Clients</div>
+      <div class="v ${t.hotspotActive ? 'ok' : ''}">${t.hotspotActive ? 'Hotspot ON' : 'Standby'}</div>
+      <div class="s">${t.onlineClients || 0} online · Today ${fmtBytes(state.todayTotalBytes || 0)}</div>
+    </div>
+    <div class="stat">
+      <div class="k">Memory</div>
+      <div class="v">${ramGbUsed} / ${ramGbTotal} GB</div>
+      <div class="s">Up ${fmtUptime(t.uptimeSeconds)}</div>
+    </div>
+  `;
+}
 
 function renderLimitSection(key, title, enabled, kbps){
   const u = state.speedUnit;
@@ -200,6 +281,7 @@ function promptDeviceLimit(mac, currentKbps){
 
 function render(){
   if(!state) return;
+  renderModemTelemetry();
   const u = state.speedUnit;
   document.getElementById('unitBtn').textContent = u==='KBPS' ? 'KB/s' : 'Mbps';
   document.getElementById('liveRate').textContent = `DL ${fmtRate(state.liveRxBps,u)} · UL ${fmtRate(state.liveTxBps,u)}`;

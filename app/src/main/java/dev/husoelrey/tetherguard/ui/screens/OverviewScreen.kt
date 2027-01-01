@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.husoelrey.tetherguard.data.BillingCycleUtil
 import dev.husoelrey.tetherguard.model.CategoryBreakdown
+import dev.husoelrey.tetherguard.model.ModemTelemetry
 import dev.husoelrey.tetherguard.model.SpeedFormat
 import dev.husoelrey.tetherguard.model.SpeedUnit
 import dev.husoelrey.tetherguard.model.TetherGuardUiState
@@ -172,6 +173,15 @@ fun OverviewScreen(
       }
     }
 
+    // 1b. Modem Health & LTE Signal Card
+    item {
+      ModemHealthCard(
+        telemetry = state.telemetry,
+        onlineClients = state.onlineDevices.size,
+        ttlEnabled = policy.ttlBypassEnabled
+      )
+    }
+
     // 2. Monthly Quota + Category Breakdown Card
     item {
       val usedMonth = state.monthTotalBytes
@@ -281,6 +291,75 @@ fun OverviewScreen(
         onToggle = onToggleUsb,
         onLimitChange = onUsbLimitChange,
         onUnitToggle = onToggleUnit
+      )
+    }
+  }
+}
+
+@Composable
+private fun ModemHealthCard(
+  telemetry: ModemTelemetry,
+  onlineClients: Int,
+  ttlEnabled: Boolean
+) {
+  val batText = if (telemetry.batteryLevel >= 0) {
+    "${telemetry.batteryLevel}% · ${telemetry.chargingSource} · ${String.format(Locale.US, "%.1f°C", telemetry.batteryTempC)}"
+  } else {
+    "Reading battery…"
+  }
+  val radioLine = buildString {
+    if (telemetry.operatorName.isNotBlank()) append(telemetry.operatorName).append(" · ")
+    append(telemetry.networkType.ifBlank { "Standby" })
+    if (telemetry.lteBand.isNotBlank()) append(" ").append(telemetry.lteBand)
+    if (telemetry.rsrpDbm != null) {
+      append(" · RSRP ").append(telemetry.rsrpDbm).append(" dBm")
+      if (telemetry.sinrDb != null) append(" · SINR ").append(telemetry.sinrDb).append(" dB")
+    }
+  }
+  val uptimeHrs = telemetry.uptimeSeconds / 3600L
+  val uptimeMins = (telemetry.uptimeSeconds % 3600L) / 60L
+  val ramText = if (telemetry.memTotalMb > 0) {
+    String.format(Locale.US, "RAM %.1f/%.1f GB", telemetry.memUsedMb / 1024.0, telemetry.memTotalMb / 1024.0)
+  } else {
+    "RAM —"
+  }
+
+  Card(
+    shape = RoundedCornerShape(22.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+  ) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = "Modem Health & Signal",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold
+        )
+        Text(
+          text = if (ttlEnabled) "TTL 65 ON" else "$onlineClients online",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary
+        )
+      }
+      Text(
+        text = batText,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium
+      )
+      Text(
+        text = radioLine,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+      Text(
+        text = "$ramText · Up ${uptimeHrs}h ${uptimeMins}m" +
+          (telemetry.tailscaleIp?.let { " · TS $it" } ?: ""),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
       )
     }
   }

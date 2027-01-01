@@ -234,6 +234,30 @@ class LocalWebServer(
         .put("thisDevice", mb.thisDeviceBytes)
     )
 
+    val t = state.telemetry
+    root.put(
+      "telemetry",
+      JSONObject()
+        .put("batteryLevel", t.batteryLevel)
+        .put("batteryTempC", t.batteryTempC)
+        .put("batteryVoltageMv", t.batteryVoltageMv)
+        .put("chargingSource", t.chargingSource)
+        .put("operatorName", t.operatorName)
+        .put("simState", t.simState)
+        .put("networkType", t.networkType)
+        .put("lteBand", t.lteBand)
+        .put("rsrpDbm", t.rsrpDbm ?: JSONObject.NULL)
+        .put("rsrqDb", t.rsrqDb ?: JSONObject.NULL)
+        .put("sinrDb", t.sinrDb ?: JSONObject.NULL)
+        .put("signalBars", t.signalBars)
+        .put("memUsedMb", t.memUsedMb)
+        .put("memTotalMb", t.memTotalMb)
+        .put("uptimeSeconds", t.uptimeSeconds)
+        .put("tailscaleIp", t.tailscaleIp ?: "")
+        .put("hotspotActive", t.hotspotActive)
+        .put("onlineClients", state.onlineDevices.size)
+    )
+
     val devArr = JSONArray()
     for (d in state.devices) {
       devArr.put(
