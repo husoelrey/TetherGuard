@@ -23,10 +23,16 @@ object NetworkDiscovery {
   private val mobileRegex = Regex("^(ccmni\\d+|rmnet_data\\d+|rmnet\\d+|wwan\\d+|pdp\\d+|seth_lte\\d+)$")
   private val hotspotRegex = Regex("^(ap\\d+|softap\\d+|swlan\\d+|ap_br_ap\\d+|wlan[1-9]\\d*)$")
   private val usbRegex = Regex("^(rndis\\d+|ncm\\d+|usb\\d+)$")
+  private val vpnIfaceRegex = Regex("^(tun\\d+|wg\\d+|ppp\\d+|tailscale\\d+)$")
   private val ipv4Regex = Regex("(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})(/\\d+)?")
+  private val ipv6Regex = Regex("([0-9a-fA-F:]+:[0-9a-fA-F:]+)(/\\d+)?")
   private val macRegex = Regex("([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}")
 
-  fun parseInterfaces(ipBrAddrOutput: String, defaultRouteOutput: String = ""): InterfaceSnapshot {
+  fun parseInterfaces(
+    ipBrAddrOutput: String,
+    defaultRouteOutput: String = "",
+    allDefaultRoutesOutput: String = ""
+  ): InterfaceSnapshot {
     val mobile = mutableListOf<String>()
     val hotspot = mutableListOf<String>()
     val usb = mutableListOf<String>()
@@ -37,7 +43,18 @@ object NetworkDiscovery {
     var ifb0 = false
     var ifb1 = false
 
+    data class VpnCandidate(
+      val iface: String,
+      val isTailscaleOnly: Boolean,
+      val hasGlobalIpv6: Boolean
+    )
+    val vpnCandidates = mutableListOf<VpnCandidate>()
+
     val defaultIface = Regex("\\bdev\\s+(\\S+)").find(defaultRouteOutput)?.groupValues?.getOrNull(1)
+    val ifacesWithDefaultRoute = Regex("\\bdev\\s+(\\S+)")
+      .findAll(allDefaultRoutesOutput)
+      .map { it.groupValues[1] }
+      .toSet()
 
     for (rawLine in ipBrAddrOutput.lineSequence()) {
       val line = rawLine.trim()
@@ -48,14 +65,21 @@ object NetworkDiscovery {
       val state = parts[1].uppercase(Locale.US)
       val rest = parts.drop(2).joinToString(" ")
       val ipv4s = ipv4Regex.findAll(rest).map { it.groupValues[1] }.toList()
+      val ipv6s = ipv6Regex.findAll(rest).map { it.groupValues[1].lowercase(Locale.US) }.toList()
       val isUp = state == "UP" || (state == "UNKNOWN" && ipv4s.isNotEmpty())
 
       when {
         iface == "ifb0" -> ifb0 = true
         iface == "ifb1" -> ifb1 = true
-        iface.startsWith("tun") && isUp -> {
+        vpnIfaceRegex.matches(iface) && isUp && ipv4s.isNotEmpty() -> {
           val ts = ipv4s.firstOrNull { isTailscaleIp(it) }
           if (ts != null) tailscaleIp = ts
+          val isTailscaleOnly = iface.startsWith("tailscale") ||
+            (ipv4s.isNotEmpty() && ipv4s.all { isTailscaleIp(it) })
+          val hasGlobalIpv6 = ipv6s.any { ip ->
+            !ip.startsWith("fe80:") && !ip.startsWith("::1") && !ip.startsWith("fd7a:115c:a1e0:")
+          }
+          vpnCandidates += VpnCandidate(iface, isTailscaleOnly, hasGlobalIpv6)
         }
         mobileRegex.matches(iface) && isUp && ipv4s.isNotEmpty() -> {
           mobile += iface
@@ -79,6 +103,11 @@ object NetworkDiscovery {
       }
     }
 
+    // Prefer a real internet VPN (non-Tailscale tun/wg/ppp) first; fall back to Tailscale only if it carries a default route (Exit Node)
+    val chosenVpn = vpnCandidates.firstOrNull { !it.isTailscaleOnly && it.iface in ifacesWithDefaultRoute }
+      ?: vpnCandidates.firstOrNull { !it.isTailscaleOnly }
+      ?: vpnCandidates.firstOrNull { it.isTailscaleOnly && it.iface in ifacesWithDefaultRoute }
+
     return InterfaceSnapshot(
       mobileIfaces = mobile.distinct(),
       wifiIface = wifi,
@@ -88,6 +117,8 @@ object NetworkDiscovery {
       tailscaleIp = tailscaleIp,
       hotspotIp = hotspotIp,
       lanIp = lanIp,
+      activeVpnIface = chosenVpn?.iface,
+      activeVpnHasIpv6 = chosenVpn?.hasGlobalIpv6 == true,
       ifb0Present = ifb0,
       ifb1Present = ifb1
     )

@@ -34,7 +34,9 @@ class SettingsStore(context: Context) {
         usbEnabled = prefs.getBoolean("usb_enabled", false),
         usbLimitKbps = prefs.getInt("usb_limit_kbps", 2500),
         ttlBypassEnabled = prefs.getBoolean("ttl_bypass", false),
-        disableBpfOffload = prefs.getBoolean("disable_bpf_offload", true)
+        disableBpfOffload = prefs.getBoolean("disable_bpf_offload", true),
+        vpnShareEnabled = prefs.getBoolean("vpn_share_enabled", false),
+        vpnShareKillSwitch = prefs.getBoolean("vpn_share_kill_switch", false)
       ),
       webUi = WebUiConfig(
         enabled = prefs.getBoolean("web_enabled", false),
@@ -60,6 +62,8 @@ class SettingsStore(context: Context) {
       .putInt("usb_limit_kbps", settings.policy.usbLimitKbps)
       .putBoolean("ttl_bypass", settings.policy.ttlBypassEnabled)
       .putBoolean("disable_bpf_offload", settings.policy.disableBpfOffload)
+      .putBoolean("vpn_share_enabled", settings.policy.vpnShareEnabled)
+      .putBoolean("vpn_share_kill_switch", settings.policy.vpnShareKillSwitch)
       .putBoolean("web_enabled", settings.webUi.enabled)
       .putInt("web_port", settings.webUi.port.coerceIn(1024, 65535))
       .putString("web_pin", settings.webUi.pin.ifBlank { "4829" })

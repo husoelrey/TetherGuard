@@ -145,7 +145,9 @@ data class SpeedPolicy(
   val usbEnabled: Boolean = false, // Off by default = follows Total Speed Cap
   val usbLimitKbps: Int = 2500,
   val ttlBypassEnabled: Boolean = false,
-  val disableBpfOffload: Boolean = true
+  val disableBpfOffload: Boolean = true,
+  val vpnShareEnabled: Boolean = false,
+  val vpnShareKillSwitch: Boolean = false
 ) {
   /** Effective download ceiling experienced by Wi-Fi Hotspot clients (0 = unlimited). */
   fun effectiveHotspotKbps(): Int {
@@ -207,6 +209,8 @@ data class InterfaceSnapshot(
   val tailscaleIp: String? = null,
   val hotspotIp: String? = null,
   val lanIp: String? = null,
+  val activeVpnIface: String? = null,
+  val activeVpnHasIpv6: Boolean = false,
   val ifb0Present: Boolean = false,
   val ifb1Present: Boolean = false
 ) {
@@ -233,6 +237,8 @@ data class EngineDiagnostics(
   val activeTetherIfaces: List<String> = emptyList(),
   val tailscaleIp: String? = null,
   val hotspotIp: String? = null,
+  val activeVpnIface: String? = null,
+  val vpnShareActive: Boolean = false,
   val webServerRunning: Boolean = false,
   val lastAppliedSummary: String = "Idle",
   val lastError: String? = null
@@ -265,7 +271,9 @@ data class ModemTelemetry(
   val memTotalMb: Int = 0,
   val uptimeSeconds: Long = 0L,
   val tailscaleIp: String? = null,
-  val hotspotActive: Boolean = false
+  val hotspotActive: Boolean = false,
+  val activeVpnIface: String? = null,
+  val vpnShareActive: Boolean = false
 )
 
 data class TetherGuardUiState(

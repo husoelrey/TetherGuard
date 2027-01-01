@@ -149,4 +149,78 @@ class NetworkAndTrafficEngineTest {
     assertEquals(5000, noGlobal.effectiveHotspotKbps())
     assertEquals(0, noGlobal.effectiveUsbKbps())
   }
+
+  @Test
+  fun parseInterfacesDistinguishesTailscaleDaemonFromInternetVpn() {
+    val sample = """
+      lo               UNKNOWN        127.0.0.1/8 ::1/128
+      ccmni0           UP             10.22.45.19/32
+      tailscale0       UNKNOWN        100.77.201.50/32 fd7a:115c:a1e0::430:c933/128
+      tun0             UNKNOWN        10.2.0.2/32
+      ap0              UP             192.168.43.1/24
+    """.trimIndent()
+    val allDefaults = """
+      default dev tun0 table tun0 scope link
+      default via 10.22.45.1 dev ccmni0 table ccmni0
+    """.trimIndent()
+
+    val snap = NetworkDiscovery.parseInterfaces(sample, "default via 10.22.45.1 dev ccmni0", allDefaults)
+    assertEquals("100.77.201.50", snap.tailscaleIp)
+    assertEquals("tun0", snap.activeVpnIface)
+    assertFalse(snap.activeVpnHasIpv6)
+
+    // Without tun0 and with management-only tailscale0 (no default route), activeVpnIface stays null
+    val mgmtOnly = """
+      ccmni0           UP             10.22.45.19/32
+      tailscale0       UNKNOWN        100.77.201.50/32 fd7a:115c:a1e0::430:c933/128
+      ap0              UP             192.168.43.1/24
+    """.trimIndent()
+    val snapMgmt = NetworkDiscovery.parseInterfaces(mgmtOnly, "default via 10.22.45.1 dev ccmni0", "default via 10.22.45.1 dev ccmni0")
+    assertEquals("100.77.201.50", snapMgmt.tailscaleIp)
+    assertEquals(null, snapMgmt.activeVpnIface)
+
+    // If tailscale0 acts as an Exit Node (has default route), it is selectable as activeVpnIface
+    val snapExit = NetworkDiscovery.parseInterfaces(mgmtOnly, "", "default dev tailscale0 table 52")
+    assertEquals("tailscale0", snapExit.activeVpnIface)
+  }
+
+  @Test
+  fun buildVpnShareScriptGeneratesPolicyRoutingNatMssAndKillSwitch() {
+    val activeScript = TrafficControlEngine.buildVpnShareScript(
+      vpnShareEnabled = true,
+      vpnShareKillSwitch = true,
+      vpnIface = "tun0",
+      vpnHasIpv6 = false,
+      tetherIfaces = listOf("ap0", "rndis0")
+    )
+    assertTrue(activeScript.contains("ip route replace default dev tun0 table 66"))
+    assertTrue(activeScript.contains("ip rule add pref 6590 iif ap0 lookup local_network"))
+    assertTrue(activeScript.contains("ip rule add pref 6600 iif ap0 lookup 66"))
+    assertTrue(activeScript.contains("ip rule add pref 6600 iif rndis0 lookup 66"))
+    assertTrue(activeScript.contains("iptables -A TG_VPN_FWD -i ap0 -o tun0 -j ACCEPT"))
+    assertTrue(activeScript.contains("iptables -t nat -A TG_VPN_NAT -o tun0 -j MASQUERADE"))
+    assertTrue(activeScript.contains("TCPMSS --clamp-mss-to-pmtu"))
+    assertTrue(activeScript.contains("ip6tables -A TG_VPN_FWD -i ap0 -j DROP"))
+
+    val killSwitchScript = TrafficControlEngine.buildVpnShareScript(
+      vpnShareEnabled = true,
+      vpnShareKillSwitch = true,
+      vpnIface = null,
+      vpnHasIpv6 = false,
+      tetherIfaces = listOf("ap0")
+    )
+    assertTrue(killSwitchScript.contains("iptables -A TG_VPN_FWD -i ap0 -j DROP"))
+    assertFalse(killSwitchScript.contains("MASQUERADE"))
+
+    val disabledScript = TrafficControlEngine.buildVpnShareScript(
+      vpnShareEnabled = false,
+      vpnShareKillSwitch = true,
+      vpnIface = "tun0",
+      vpnHasIpv6 = false,
+      tetherIfaces = listOf("ap0")
+    )
+    assertTrue(disabledScript.contains("ip route flush table 66"))
+    assertFalse(disabledScript.contains("MASQUERADE"))
+    assertFalse(disabledScript.contains("lookup 66"))
+  }
 }

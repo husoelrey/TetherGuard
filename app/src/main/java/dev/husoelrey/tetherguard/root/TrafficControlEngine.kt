@@ -26,6 +26,12 @@ class TrafficControlEngine(
     const val CHAIN_BLOCK = "TG_BLOCK_FWD"
     const val CHAIN_TTL = "TG_TTL_POST"
     const val CHAIN_MARK = "TG_MARK_POST"
+    const val CHAIN_VPN_FWD = "TG_VPN_FWD"
+    const val CHAIN_VPN_NAT = "TG_VPN_NAT"
+    const val CHAIN_VPN_MSS = "TG_VPN_MSS"
+    const val VPN_ROUTE_TABLE = 66
+    const val VPN_RULE_LOCAL_PRIO = 6590
+    const val VPN_RULE_PRIO = 6600
     const val INGRESS_PRIO = 100
     const val UNLIMITED_KBIT = 1_000_000 // 1 Gbps ceiling for root when only per-client limits apply
 
@@ -147,7 +153,8 @@ class TrafficControlEngine(
     ): String {
       val sb = StringBuilder()
 
-      // Ensure dedicated chains exist and are hooked exactly once at top of FORWARD / POSTROUTING
+      // Ensure dedicated chains exist and are hooked in strict order:
+      // FORWARD: 1 = TG_BLOCK_FWD, 2 = TG_ACCT_FWD, 3 = TG_VPN_FWD (added by buildVpnShareScript)
       for (bin in listOf("iptables", "ip6tables")) {
         sb.append("$bin -N $CHAIN_ACCT 2>/dev/null || true\n")
         sb.append("$bin -C FORWARD -j $CHAIN_ACCT 2>/dev/null || $bin -I FORWARD 1 -j $CHAIN_ACCT\n")
@@ -204,6 +211,96 @@ class TrafficControlEngine(
 
       return sb.toString()
     }
+
+    /**
+     * VPN Hotspot routing (inspired by Mygod/VPNHotspot):
+     * Routes all Wi-Fi Hotspot / USB tethered client traffic through the phone's active VPN tunnel
+     * using policy routing table 66 (pref 6590 local_network, pref 6600 VPN table), NAT MASQUERADE,
+     * TCP MSS clamping, IPv6 leak protection, and optional Kill Switch if VPN disconnects.
+     */
+    fun buildVpnShareScript(
+      vpnShareEnabled: Boolean,
+      vpnShareKillSwitch: Boolean,
+      vpnIface: String?,
+      vpnHasIpv6: Boolean,
+      tetherIfaces: List<String>
+    ): String {
+      val sb = StringBuilder()
+
+      // Clear any previous policy routing rules at our dedicated priorities & table
+      sb.append("while ip rule del pref $VPN_RULE_LOCAL_PRIO 2>/dev/null; do :; done\n")
+      sb.append("while ip rule del pref $VPN_RULE_PRIO 2>/dev/null; do :; done\n")
+      sb.append("while ip -6 rule del pref $VPN_RULE_LOCAL_PRIO 2>/dev/null; do :; done\n")
+      sb.append("while ip -6 rule del pref $VPN_RULE_PRIO 2>/dev/null; do :; done\n")
+      sb.append("ip route flush table $VPN_ROUTE_TABLE 2>/dev/null || true\n")
+      sb.append("ip -6 route flush table $VPN_ROUTE_TABLE 2>/dev/null || true\n")
+
+      // Prepare & flush dedicated VPN chains (placed after TG_BLOCK_FWD and TG_ACCT_FWD in FORWARD)
+      for (bin in listOf("iptables", "ip6tables")) {
+        sb.append("$bin -N $CHAIN_VPN_FWD 2>/dev/null || true\n")
+        sb.append("$bin -D FORWARD -j $CHAIN_VPN_FWD 2>/dev/null || true\n")
+        sb.append("$bin -F $CHAIN_VPN_FWD\n")
+        sb.append("$bin -t nat -N $CHAIN_VPN_NAT 2>/dev/null || true\n")
+        sb.append("$bin -t nat -D POSTROUTING -j $CHAIN_VPN_NAT 2>/dev/null || true\n")
+        sb.append("$bin -t nat -F $CHAIN_VPN_NAT\n")
+      }
+      sb.append("iptables -t mangle -N $CHAIN_VPN_MSS 2>/dev/null || true\n")
+      sb.append("iptables -t mangle -D FORWARD -j $CHAIN_VPN_MSS 2>/dev/null || true\n")
+      sb.append("iptables -t mangle -F $CHAIN_VPN_MSS\n")
+
+      if (!vpnShareEnabled || tetherIfaces.isEmpty()) {
+        return sb.toString()
+      }
+
+      // Hook TG_VPN_FWD at position 3 (after TG_BLOCK_FWD and TG_ACCT_FWD) so blocks & per-device stats keep working
+      sb.append("iptables -I FORWARD 3 -j $CHAIN_VPN_FWD 2>/dev/null || iptables -I FORWARD 1 -j $CHAIN_VPN_FWD\n")
+      sb.append("ip6tables -I FORWARD 3 -j $CHAIN_VPN_FWD 2>/dev/null || ip6tables -I FORWARD 1 -j $CHAIN_VPN_FWD\n")
+
+      if (vpnIface.isNullOrBlank()) {
+        // VPN is disconnected while VPN sharing is enabled
+        if (vpnShareKillSwitch) {
+          for (iface in tetherIfaces) {
+            sb.append("iptables -A $CHAIN_VPN_FWD -i $iface -j DROP\n")
+            sb.append("ip6tables -A $CHAIN_VPN_FWD -i $iface -j DROP 2>/dev/null || true\n")
+          }
+        }
+        return sb.toString()
+      }
+
+      sb.append("sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true\n")
+      sb.append("ip route replace default dev $vpnIface table $VPN_ROUTE_TABLE\n")
+      if (vpnHasIpv6) {
+        sb.append("ip -6 route replace default dev $vpnIface table $VPN_ROUTE_TABLE 2>/dev/null || true\n")
+      }
+
+      for (iface in tetherIfaces) {
+        // Keep local subnet traffic reachable before sending internet traffic to VPN table
+        sb.append("ip rule add pref $VPN_RULE_LOCAL_PRIO iif $iface lookup local_network 2>/dev/null || true\n")
+        sb.append("ip rule add pref $VPN_RULE_PRIO iif $iface lookup $VPN_ROUTE_TABLE\n")
+        sb.append("iptables -A $CHAIN_VPN_FWD -i $iface -o $vpnIface -j ACCEPT\n")
+        sb.append("iptables -A $CHAIN_VPN_FWD -i $vpnIface -o $iface -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n")
+
+        if (vpnHasIpv6) {
+          sb.append("ip -6 rule add pref $VPN_RULE_LOCAL_PRIO iif $iface lookup local_network 2>/dev/null || true\n")
+          sb.append("ip -6 rule add pref $VPN_RULE_PRIO iif $iface lookup $VPN_ROUTE_TABLE 2>/dev/null || true\n")
+          sb.append("ip6tables -A $CHAIN_VPN_FWD -i $iface -o $vpnIface -j ACCEPT 2>/dev/null || true\n")
+          sb.append("ip6tables -A $CHAIN_VPN_FWD -i $vpnIface -o $iface -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true\n")
+        } else {
+          // Prevent IPv6 leaks when the active VPN is IPv4-only
+          sb.append("ip6tables -A $CHAIN_VPN_FWD -i $iface -j DROP 2>/dev/null || true\n")
+        }
+      }
+
+      sb.append("iptables -t nat -I POSTROUTING 1 -j $CHAIN_VPN_NAT\n")
+      sb.append("iptables -t nat -A $CHAIN_VPN_NAT -o $vpnIface -j MASQUERADE\n")
+      if (vpnHasIpv6) {
+        sb.append("ip6tables -t nat -I POSTROUTING 1 -j $CHAIN_VPN_NAT 2>/dev/null || true\n")
+        sb.append("ip6tables -t nat -A $CHAIN_VPN_NAT -o $vpnIface -j MASQUERADE 2>/dev/null || true\n")
+      }
+      sb.append("iptables -t mangle -I FORWARD 1 -j $CHAIN_VPN_MSS\n")
+      sb.append("iptables -t mangle -A $CHAIN_VPN_MSS -o $vpnIface -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true\n")
+      return sb.toString()
+    }
   }
 
   private var lastGlobalIfaces: Set<String> = emptySet()
@@ -253,18 +350,25 @@ class TrafficControlEngine(
       activeTetherIfaces = snapshot.activeTetherIfaces,
       tailscaleIp = snapshot.tailscaleIp,
       hotspotIp = snapshot.hotspotIp ?: snapshot.lanIp,
+      activeVpnIface = snapshot.activeVpnIface,
       webServerRunning = webRunning,
       lastAppliedSummary = "Ready"
     )
   }
 
   suspend fun discoverSnapshot(): InterfaceSnapshot {
-    val res = shell.exec("ip -br addr; echo '___ROUTE___'; ip route show default 2>/dev/null | head -n 3")
+    val res = shell.exec(
+      "ip -br addr; echo '___ROUTE___'; " +
+        "ip route show default 2>/dev/null | head -n 3; echo '___ALL_DEFAULT___'; " +
+        "ip route show table all 2>/dev/null | grep -E '^default ' | head -n 20"
+    )
     if (!res.isSuccess) return InterfaceSnapshot()
     val parts = res.stdout.split("___ROUTE___")
+    val routeAndAll = parts.getOrElse(1) { "" }.split("___ALL_DEFAULT___")
     return NetworkDiscovery.parseInterfaces(
       ipBrAddrOutput = parts.getOrElse(0) { "" },
-      defaultRouteOutput = parts.getOrElse(1) { "" }
+      defaultRouteOutput = routeAndAll.getOrElse(0) { "" },
+      allDefaultRoutesOutput = routeAndAll.getOrElse(1) { "" }
     )
   }
 
@@ -321,6 +425,17 @@ class TrafficControlEngine(
         devices = devices,
         upstreamIfaces = snapshot.activeUpstreamIfaces,
         ttlBypassEnabled = policy.masterEnabled && policy.ttlBypassEnabled
+      )
+    )
+
+    // 1b. VPN Hotspot routing (independent of speed limit pause so VPN never leaks when limits are paused)
+    sb.append(
+      buildVpnShareScript(
+        vpnShareEnabled = policy.vpnShareEnabled,
+        vpnShareKillSwitch = policy.vpnShareKillSwitch,
+        vpnIface = snapshot.activeVpnIface,
+        vpnHasIpv6 = snapshot.activeVpnHasIpv6,
+        tetherIfaces = snapshot.activeTetherIfaces
       )
     )
 
@@ -410,6 +525,23 @@ class TrafficControlEngine(
     sb.append("iptables -t mangle -D POSTROUTING -j $CHAIN_TTL 2>/dev/null || true\n")
     sb.append("iptables -t mangle -F $CHAIN_TTL 2>/dev/null || true\n")
     sb.append("iptables -t mangle -X $CHAIN_TTL 2>/dev/null || true\n")
+    sb.append("while ip rule del pref $VPN_RULE_LOCAL_PRIO 2>/dev/null; do :; done\n")
+    sb.append("while ip rule del pref $VPN_RULE_PRIO 2>/dev/null; do :; done\n")
+    sb.append("while ip -6 rule del pref $VPN_RULE_LOCAL_PRIO 2>/dev/null; do :; done\n")
+    sb.append("while ip -6 rule del pref $VPN_RULE_PRIO 2>/dev/null; do :; done\n")
+    sb.append("ip route flush table $VPN_ROUTE_TABLE 2>/dev/null || true\n")
+    sb.append("ip -6 route flush table $VPN_ROUTE_TABLE 2>/dev/null || true\n")
+    for (bin in listOf("iptables", "ip6tables")) {
+      sb.append("$bin -D FORWARD -j $CHAIN_VPN_FWD 2>/dev/null || true\n")
+      sb.append("$bin -F $CHAIN_VPN_FWD 2>/dev/null || true\n")
+      sb.append("$bin -X $CHAIN_VPN_FWD 2>/dev/null || true\n")
+      sb.append("$bin -t nat -D POSTROUTING -j $CHAIN_VPN_NAT 2>/dev/null || true\n")
+      sb.append("$bin -t nat -F $CHAIN_VPN_NAT 2>/dev/null || true\n")
+      sb.append("$bin -t nat -X $CHAIN_VPN_NAT 2>/dev/null || true\n")
+    }
+    sb.append("iptables -t mangle -D FORWARD -j $CHAIN_VPN_MSS 2>/dev/null || true\n")
+    sb.append("iptables -t mangle -F $CHAIN_VPN_MSS 2>/dev/null || true\n")
+    sb.append("iptables -t mangle -X $CHAIN_VPN_MSS 2>/dev/null || true\n")
     lastGlobalIfaces = emptySet()
     lastTetherIfaces = emptySet()
     return shell.exec(sb.toString())
