@@ -249,45 +249,68 @@ fun OverviewScreen(
       }
     }
 
-    // 3. Global Device Speed Limit
+    // 3. Total Speed Cap (Main Pipe: This Device + All Shared Clients)
     item {
       SpeedLimitCard(
-        title = "Global Device Limit",
-        subtitle = "Caps total mobile/upstream download (this device + all shared clients)",
+        title = "Total Speed Cap (All Traffic)",
+        subtitle = "Main pipe ceiling: this device + Wi-Fi Hotspot + USB Tethering combined",
         enabled = policy.globalEnabled,
         limitKbps = policy.globalLimitKbps,
         unit = unit,
         masterEnabled = policy.masterEnabled,
+        inactiveHint = "Unlimited main pipe (sub-caps below still apply if enabled)",
         onToggle = onToggleGlobal,
         onLimitChange = onGlobalLimitChange,
         onUnitToggle = onToggleUnit
       )
     }
 
-    // 4. Wi-Fi Hotspot Speed Limit
+    // 4. Wi-Fi Hotspot Cap
     item {
+      val wifiCapped = policy.globalEnabled && policy.hotspotEnabled && policy.hotspotLimitKbps > policy.globalLimitKbps
+      val wifiWarning = if (wifiCapped) {
+        "Effective: ${SpeedFormat.formatLimit(policy.effectiveHotspotKbps(), unit)} — capped by Total Speed Cap. Raise or turn off Total Cap for higher speed."
+      } else null
+      val wifiInactive = if (policy.globalEnabled) {
+        "Follows Total Speed Cap (${SpeedFormat.formatLimit(policy.globalLimitKbps, unit)})"
+      } else {
+        "Unlimited"
+      }
       SpeedLimitCard(
-        title = "Wi-Fi Hotspot Limit",
-        subtitle = "Shared ceiling for wireless hotspot clients (ap0 / wlan)",
+        title = "Wi-Fi Hotspot Cap",
+        subtitle = "Optional tighter cap for wireless hotspot clients (ap0 / wlan)",
         enabled = policy.hotspotEnabled,
         limitKbps = policy.hotspotLimitKbps,
         unit = unit,
         masterEnabled = policy.masterEnabled,
+        inactiveHint = wifiInactive,
+        effectiveWarning = wifiWarning,
         onToggle = onToggleHotspot,
         onLimitChange = onHotspotLimitChange,
         onUnitToggle = onToggleUnit
       )
     }
 
-    // 5. USB Tethering Speed Limit
+    // 5. USB Tethering Cap
     item {
+      val usbCapped = policy.globalEnabled && policy.usbEnabled && policy.usbLimitKbps > policy.globalLimitKbps
+      val usbWarning = if (usbCapped) {
+        "Effective: ${SpeedFormat.formatLimit(policy.effectiveUsbKbps(), unit)} — capped by Total Speed Cap. Raise or turn off Total Cap for higher speed."
+      } else null
+      val usbInactive = if (policy.globalEnabled) {
+        "Follows Total Speed Cap (${SpeedFormat.formatLimit(policy.globalLimitKbps, unit)})"
+      } else {
+        "Unlimited"
+      }
       SpeedLimitCard(
-        title = "USB Tethering Limit",
-        subtitle = "Shared ceiling for USB tethered computers (rndis0 / ncm0)",
+        title = "USB Tethering Cap",
+        subtitle = "Optional tighter cap for USB tethered computers (rndis0 / ncm0)",
         enabled = policy.usbEnabled,
         limitKbps = policy.usbLimitKbps,
         unit = unit,
         masterEnabled = policy.masterEnabled,
+        inactiveHint = usbInactive,
+        effectiveWarning = usbWarning,
         onToggle = onToggleUsb,
         onLimitChange = onUsbLimitChange,
         onUnitToggle = onToggleUnit

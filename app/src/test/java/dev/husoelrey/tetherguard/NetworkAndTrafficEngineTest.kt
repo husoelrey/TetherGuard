@@ -121,4 +121,32 @@ class NetworkAndTrafficEngineTest {
     assertEquals("2500 KB/s", SpeedFormat.formatLimit(2500, SpeedUnit.KBPS))
     assertEquals("Unlimited", SpeedFormat.formatLimit(0, SpeedUnit.MBPS))
   }
+
+  @Test
+  fun speedPolicyClampsSubCapsAndComputesEffectiveSpeed() {
+    val initial = dev.husoelrey.tetherguard.model.SpeedPolicy(
+      masterEnabled = true,
+      globalEnabled = true,
+      globalLimitKbps = 2500,
+      hotspotEnabled = true,
+      hotspotLimitKbps = 2500,
+      usbEnabled = false,
+      usbLimitKbps = 2500
+    )
+    // Lowering Total Cap to 10 Mbps (1250 KB/s) clamps active hotspot cap to 1250 too
+    val lowered = initial.withGlobalLimit(1250)
+    assertEquals(1250, lowered.globalLimitKbps)
+    assertEquals(1250, lowered.hotspotLimitKbps)
+    assertEquals(1250, lowered.effectiveHotspotKbps())
+    assertEquals(1250, lowered.effectiveUsbKbps()) // USB off -> inherits Global 1250
+
+    // If user manually raises hotspot above global, effective still reports min(global, hotspot)
+    val higherHotspot = lowered.copy(hotspotLimitKbps = 5000)
+    assertEquals(1250, higherHotspot.effectiveHotspotKbps())
+
+    // Turning Global off frees hotspot to its own 5000 and USB to unlimited (0)
+    val noGlobal = higherHotspot.copy(globalEnabled = false)
+    assertEquals(5000, noGlobal.effectiveHotspotKbps())
+    assertEquals(0, noGlobal.effectiveUsbKbps())
+  }
 }

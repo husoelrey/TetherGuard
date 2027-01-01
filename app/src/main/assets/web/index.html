@@ -258,16 +258,21 @@ function renderModemTelemetry(){
   `;
 }
 
-function renderLimitSection(key, title, enabled, kbps){
+function renderLimitSection(key, title, subtitle, enabled, kbps, inactiveText, warningText){
   const u = state.speedUnit;
   const presets = [625,1250,2500,6250];
   const valNum = u==='KBPS' ? kbps : +(kbps/125).toFixed(1);
   return `
-    <div style="padding:10px 0;border-top:1px solid #223148">
+    <div style="padding:12px 0;border-top:1px solid #223148">
       <div class="row">
-        <div><strong>${title}</strong><div class="val">${enabled ? fmtLimit(kbps,u) : 'Unlimited'}</div></div>
+        <div style="flex:1;min-width:180px">
+          <strong>${title}</strong>
+          <div class="sub" style="margin:2px 0 4px">${subtitle}</div>
+          <div class="val" style="${enabled?'':'font-size:.95rem;color:var(--mut)'}">${enabled ? fmtLimit(kbps,u) : inactiveText}</div>
+        </div>
         <button class="${enabled?'pri':''}" onclick="patchPolicy({${key}Enabled:${!enabled}})">${enabled?'Enabled':'Off'}</button>
       </div>
+      ${enabled && warningText ? `<div style="margin:8px 0 4px;padding:8px 10px;border-radius:10px;background:#3b2f12;color:#fde68a;font-size:.82rem">${warningText}</div>` : ''}
       ${enabled ? `
         <input type="range" min="125" max="12500" step="125" value="${Math.min(12500,Math.max(125,kbps))}"
           onchange="patchPolicy({${key}LimitKbps: Number(this.value)})">
@@ -319,10 +324,16 @@ function render(){
     `PC ${fmtBytes(b.pc)} · Phone ${fmtBytes(b.phone)} · Tablet ${fmtBytes(b.tablet)} · This Device ${fmtBytes(b.thisDevice)}`;
 
   const p = state.policy;
+  const globalCapStr = fmtLimit(p.globalLimitKbps, u);
+  const subInactive = p.globalEnabled ? `Follows Total Cap (${globalCapStr})` : 'Unlimited';
+  const wifiWarn = (p.globalEnabled && p.hotspotEnabled && p.hotspotLimitKbps > p.globalLimitKbps)
+    ? `Effective: ${globalCapStr} — capped by Total Speed Cap. Raise or turn off Total Cap for higher speed.` : '';
+  const usbWarn = (p.globalEnabled && p.usbEnabled && p.usbLimitKbps > p.globalLimitKbps)
+    ? `Effective: ${globalCapStr} — capped by Total Speed Cap. Raise or turn off Total Cap for higher speed.` : '';
   document.getElementById('limitCards').innerHTML =
-    renderLimitSection('global','Global Device Limit',p.globalEnabled,p.globalLimitKbps) +
-    renderLimitSection('hotspot','Wi-Fi Hotspot Limit',p.hotspotEnabled,p.hotspotLimitKbps) +
-    renderLimitSection('usb','USB Tethering Limit',p.usbEnabled,p.usbLimitKbps);
+    renderLimitSection('global', 'Total Speed Cap (All Traffic)', 'Main pipe: this phone + Wi-Fi Hotspot + USB Tethering combined', p.globalEnabled, p.globalLimitKbps, 'Unlimited main pipe', '') +
+    renderLimitSection('hotspot', 'Wi-Fi Hotspot Cap', 'Optional tighter cap for wireless hotspot clients', p.hotspotEnabled, p.hotspotLimitKbps, subInactive, wifiWarn) +
+    renderLimitSection('usb', 'USB Tethering Cap', 'Optional tighter cap for USB tethered computers', p.usbEnabled, p.usbLimitKbps, subInactive, usbWarn);
 
   const list = document.getElementById('devicesList');
   if(!state.devices.length){ list.innerHTML='No tethered devices yet.'; return; }

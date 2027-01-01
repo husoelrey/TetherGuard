@@ -74,6 +74,8 @@ fun SpeedLimitCard(
   limitKbps: Int,
   unit: SpeedUnit,
   masterEnabled: Boolean = true,
+  inactiveHint: String? = null,
+  effectiveWarning: String? = null,
   onToggle: (Boolean) -> Unit,
   onLimitChange: (Int) -> Unit,
   onUnitToggle: () -> Unit,
@@ -148,8 +150,33 @@ fun SpeedLimitCard(
         )
       }
 
+      if (!enabled && !inactiveHint.isNullOrBlank()) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+          text = inactiveHint,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.primary
+        )
+      }
+
       if (enabled) {
         Spacer(Modifier.height(10.dp))
+        if (!effectiveWarning.isNullOrBlank()) {
+          androidx.compose.material3.Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(bottom = 8.dp)
+          ) {
+            Text(
+              text = effectiveWarning,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+            )
+          }
+        }
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,

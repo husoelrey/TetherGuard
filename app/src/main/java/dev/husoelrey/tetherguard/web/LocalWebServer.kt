@@ -171,10 +171,18 @@ class LocalWebServer(
         var p = s.policy
         if (obj.has("masterEnabled")) p = p.copy(masterEnabled = obj.getBoolean("masterEnabled"))
         if (obj.has("globalEnabled")) p = p.copy(globalEnabled = obj.getBoolean("globalEnabled"))
-        if (obj.has("globalLimitKbps")) p = p.copy(globalLimitKbps = obj.getInt("globalLimitKbps").coerceIn(SpeedFormat.MIN_LIMIT_KBPS, SpeedFormat.MAX_LIMIT_KBPS))
-        if (obj.has("hotspotEnabled")) p = p.copy(hotspotEnabled = obj.getBoolean("hotspotEnabled"))
+        if (obj.has("globalLimitKbps")) p = p.withGlobalLimit(obj.getInt("globalLimitKbps"))
+        if (obj.has("hotspotEnabled")) {
+          val on = obj.getBoolean("hotspotEnabled")
+          val clamped = if (on && p.globalEnabled && p.hotspotLimitKbps > p.globalLimitKbps) p.globalLimitKbps else p.hotspotLimitKbps
+          p = p.copy(hotspotEnabled = on, hotspotLimitKbps = clamped)
+        }
         if (obj.has("hotspotLimitKbps")) p = p.copy(hotspotLimitKbps = obj.getInt("hotspotLimitKbps").coerceIn(SpeedFormat.MIN_LIMIT_KBPS, SpeedFormat.MAX_LIMIT_KBPS))
-        if (obj.has("usbEnabled")) p = p.copy(usbEnabled = obj.getBoolean("usbEnabled"))
+        if (obj.has("usbEnabled")) {
+          val on = obj.getBoolean("usbEnabled")
+          val clamped = if (on && p.globalEnabled && p.usbLimitKbps > p.globalLimitKbps) p.globalLimitKbps else p.usbLimitKbps
+          p = p.copy(usbEnabled = on, usbLimitKbps = clamped)
+        }
         if (obj.has("usbLimitKbps")) p = p.copy(usbLimitKbps = obj.getInt("usbLimitKbps").coerceIn(SpeedFormat.MIN_LIMIT_KBPS, SpeedFormat.MAX_LIMIT_KBPS))
         if (obj.has("ttlBypassEnabled")) p = p.copy(ttlBypassEnabled = obj.getBoolean("ttlBypassEnabled"))
         val unit = if (obj.has("speedUnit")) SpeedUnit.fromName(obj.getString("speedUnit")) else s.speedUnit

@@ -29,9 +29,9 @@ class SettingsStore(context: Context) {
         masterEnabled = prefs.getBoolean("master_enabled", true),
         globalEnabled = prefs.getBoolean("global_enabled", true),
         globalLimitKbps = prefs.getInt("global_limit_kbps", 2500),
-        hotspotEnabled = prefs.getBoolean("hotspot_enabled", true),
+        hotspotEnabled = prefs.getBoolean("hotspot_enabled", false),
         hotspotLimitKbps = prefs.getInt("hotspot_limit_kbps", 2500),
-        usbEnabled = prefs.getBoolean("usb_enabled", true),
+        usbEnabled = prefs.getBoolean("usb_enabled", false),
         usbLimitKbps = prefs.getInt("usb_limit_kbps", 2500),
         ttlBypassEnabled = prefs.getBoolean("ttl_bypass", false),
         disableBpfOffload = prefs.getBoolean("disable_bpf_offload", true)

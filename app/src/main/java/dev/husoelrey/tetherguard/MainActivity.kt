@@ -132,16 +132,24 @@ private fun TetherGuardRootScreen(
           controller.updateSettings { it.copy(policy = it.policy.copy(globalEnabled = on)) }
         },
         onGlobalLimitChange = { kbps ->
-          controller.updateSettings { it.copy(policy = it.policy.copy(globalLimitKbps = kbps)) }
+          controller.updateSettings { it.copy(policy = it.policy.withGlobalLimit(kbps)) }
         },
         onToggleHotspot = { on ->
-          controller.updateSettings { it.copy(policy = it.policy.copy(hotspotEnabled = on)) }
+          controller.updateSettings { s ->
+            val p = s.policy
+            val clamped = if (on && p.globalEnabled && p.hotspotLimitKbps > p.globalLimitKbps) p.globalLimitKbps else p.hotspotLimitKbps
+            s.copy(policy = p.copy(hotspotEnabled = on, hotspotLimitKbps = clamped))
+          }
         },
         onHotspotLimitChange = { kbps ->
           controller.updateSettings { it.copy(policy = it.policy.copy(hotspotLimitKbps = kbps)) }
         },
         onToggleUsb = { on ->
-          controller.updateSettings { it.copy(policy = it.policy.copy(usbEnabled = on)) }
+          controller.updateSettings { s ->
+            val p = s.policy
+            val clamped = if (on && p.globalEnabled && p.usbLimitKbps > p.globalLimitKbps) p.globalLimitKbps else p.usbLimitKbps
+            s.copy(policy = p.copy(usbEnabled = on, usbLimitKbps = clamped))
+          }
         },
         onUsbLimitChange = { kbps ->
           controller.updateSettings { it.copy(policy = it.policy.copy(usbLimitKbps = kbps)) }

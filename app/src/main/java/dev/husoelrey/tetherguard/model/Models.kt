@@ -139,14 +139,42 @@ data class TrackedDevice(
 data class SpeedPolicy(
   val masterEnabled: Boolean = true,
   val globalEnabled: Boolean = true,
-  val globalLimitKbps: Int = 2500, // 20 Mbps
-  val hotspotEnabled: Boolean = true,
-  val hotspotLimitKbps: Int = 2500, // 20 Mbps
-  val usbEnabled: Boolean = true,
-  val usbLimitKbps: Int = 2500, // 20 Mbps
+  val globalLimitKbps: Int = 2500, // 20 Mbps (main pipe: host + all shared clients)
+  val hotspotEnabled: Boolean = false, // Off by default = follows Total Speed Cap
+  val hotspotLimitKbps: Int = 2500,
+  val usbEnabled: Boolean = false, // Off by default = follows Total Speed Cap
+  val usbLimitKbps: Int = 2500,
   val ttlBypassEnabled: Boolean = false,
   val disableBpfOffload: Boolean = true
-)
+) {
+  /** Effective download ceiling experienced by Wi-Fi Hotspot clients (0 = unlimited). */
+  fun effectiveHotspotKbps(): Int {
+    if (!masterEnabled) return 0
+    val g = if (globalEnabled && globalLimitKbps > 0) globalLimitKbps else Int.MAX_VALUE
+    val h = if (hotspotEnabled && hotspotLimitKbps > 0) hotspotLimitKbps else Int.MAX_VALUE
+    val m = minOf(g, h)
+    return if (m == Int.MAX_VALUE) 0 else m
+  }
+
+  /** Effective download ceiling experienced by USB tethered clients (0 = unlimited). */
+  fun effectiveUsbKbps(): Int {
+    if (!masterEnabled) return 0
+    val g = if (globalEnabled && globalLimitKbps > 0) globalLimitKbps else Int.MAX_VALUE
+    val u = if (usbEnabled && usbLimitKbps > 0) usbLimitKbps else Int.MAX_VALUE
+    val m = minOf(g, u)
+    return if (m == Int.MAX_VALUE) 0 else m
+  }
+
+  /** When Total Speed Cap is lowered, clamp active sub-caps so the UI never contradicts the real ceiling. */
+  fun withGlobalLimit(newKbps: Int): SpeedPolicy {
+    val safe = newKbps.coerceIn(SpeedFormat.MIN_LIMIT_KBPS, SpeedFormat.MAX_LIMIT_KBPS)
+    return copy(
+      globalLimitKbps = safe,
+      hotspotLimitKbps = if (globalEnabled && hotspotEnabled && hotspotLimitKbps > safe) safe else hotspotLimitKbps,
+      usbLimitKbps = if (globalEnabled && usbEnabled && usbLimitKbps > safe) safe else usbLimitKbps
+    )
+  }
+}
 
 data class QuotaConfig(
   val monthlyLimitGb: Double = 80.0,
