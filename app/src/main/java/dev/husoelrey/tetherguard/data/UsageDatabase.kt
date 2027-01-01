@@ -160,7 +160,7 @@ class UsageDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
         rx_bytes = rx_bytes + excluded.rx_bytes,
         tx_bytes = tx_bytes + excluded.tx_bytes
       """.trimIndent(),
-      arrayOf(key, dayKey, rxDelta.coerceAtLeast(0L), txDelta.coerceAtLeast(0L))
+      arrayOf<Any>(key, dayKey, rxDelta.coerceAtLeast(0L), txDelta.coerceAtLeast(0L))
     )
   }
 
