@@ -1,0 +1,350 @@
+package dev.husoelrey.tetherguard.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.husoelrey.tetherguard.data.BillingCycleUtil
+import dev.husoelrey.tetherguard.model.CategoryBreakdown
+import dev.husoelrey.tetherguard.model.SpeedFormat
+import dev.husoelrey.tetherguard.model.SpeedUnit
+import dev.husoelrey.tetherguard.model.TetherGuardUiState
+import dev.husoelrey.tetherguard.ui.components.SpeedLimitCard
+import java.util.Locale
+
+@Composable
+fun OverviewScreen(
+  state: TetherGuardUiState,
+  onStartService: () -> Unit,
+  onStopService: () -> Unit,
+  onToggleMaster: (Boolean) -> Unit,
+  onToggleGlobal: (Boolean) -> Unit,
+  onGlobalLimitChange: (Int) -> Unit,
+  onToggleHotspot: (Boolean) -> Unit,
+  onHotspotLimitChange: (Int) -> Unit,
+  onToggleUsb: (Boolean) -> Unit,
+  onUsbLimitChange: (Int) -> Unit,
+  onToggleUnit: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  var showToday by remember { mutableStateOf(false) }
+  val unit = state.settings.speedUnit
+  val policy = state.settings.policy
+  val quota = state.settings.quota
+  val breakdown = if (showToday) state.todayBreakdown else state.monthBreakdown
+
+  LazyColumn(
+    modifier = modifier.fillMaxSize(),
+    contentPadding = PaddingValues(16.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp)
+  ) {
+    // 1. Live Status & Master Control Card
+    item {
+      Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+      ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (state.serviceRunning) "Router Monitor Active" else "Monitor Stopped",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+              )
+              Text(
+                text = if (!state.diagnostics.hasRoot) {
+                  "Waiting for root permission"
+                } else {
+                  "${state.onlineDevices.size} online · ${state.diagnostics.lastAppliedSummary}"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+            Button(
+              onClick = { if (state.serviceRunning) onStopService() else onStartService() },
+              colors = ButtonDefaults.buttonColors(
+                containerColor = if (state.serviceRunning) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primary,
+                contentColor = if (state.serviceRunning) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimary
+              )
+            ) {
+              Icon(
+                imageVector = if (state.serviceRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+              )
+              Spacer(Modifier.width(6.dp))
+              Text(if (state.serviceRunning) "Stop" else "Start")
+            }
+          }
+
+          Spacer(Modifier.height(14.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                Icons.Rounded.ArrowDownward,
+                contentDescription = "Download",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+              )
+              Spacer(Modifier.width(4.dp))
+              Text(
+                text = SpeedFormat.formatLiveRate(state.liveTotalRxBps, unit),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+              )
+              Spacer(Modifier.width(16.dp))
+              Icon(
+                Icons.Rounded.ArrowUpward,
+                contentDescription = "Upload",
+                tint = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(18.dp)
+              )
+              Spacer(Modifier.width(4.dp))
+              Text(
+                text = SpeedFormat.formatLiveRate(state.liveTotalTxBps, unit),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+              )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Text(
+                text = if (policy.masterEnabled) "Limits On" else "Paused",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+              Spacer(Modifier.width(8.dp))
+              Switch(
+                checked = policy.masterEnabled,
+                onCheckedChange = onToggleMaster
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Monthly Quota + Category Breakdown Card
+    item {
+      val usedMonth = state.monthTotalBytes
+      val limitBytes = quota.monthlyLimitBytes.coerceAtLeast(1L)
+      val ratio = (usedMonth.toDouble() / limitBytes.toDouble()).toFloat().coerceIn(0f, 1f)
+      val pct = (ratio * 100f).toInt()
+      val daysLeft = BillingCycleUtil.daysUntilReset(quota.resetDayOfMonth)
+
+      Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+      ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Column {
+              Text(
+                text = "Monthly Quota",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+              )
+              Text(
+                text = "${SpeedFormat.formatBytes(usedMonth)} of ${String.format(Locale.US, "%.0f", quota.monthlyLimitGb)} GB · $daysLeft days left",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+            Text(
+              text = "$pct%",
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+              color = if (ratio > 0.85f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+            )
+          }
+
+          Spacer(Modifier.height(10.dp))
+          LinearProgressIndicator(
+            progress = { ratio },
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(10.dp)
+              .clip(RoundedCornerShape(8.dp))
+          )
+
+          Spacer(Modifier.height(14.dp))
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+              selected = !showToday,
+              onClick = { showToday = false },
+              label = { Text("This Cycle") }
+            )
+            FilterChip(
+              selected = showToday,
+              onClick = { showToday = true },
+              label = { Text("Today") }
+            )
+          }
+
+          Spacer(Modifier.height(10.dp))
+          CategoryBreakdownBar(breakdown = breakdown)
+        }
+      }
+    }
+
+    // 3. Global Device Speed Limit
+    item {
+      SpeedLimitCard(
+        title = "Global Device Limit",
+        subtitle = "Caps total mobile/upstream download (this device + all shared clients)",
+        enabled = policy.globalEnabled,
+        limitKbps = policy.globalLimitKbps,
+        unit = unit,
+        masterEnabled = policy.masterEnabled,
+        onToggle = onToggleGlobal,
+        onLimitChange = onGlobalLimitChange,
+        onUnitToggle = onToggleUnit
+      )
+    }
+
+    // 4. Wi-Fi Hotspot Speed Limit
+    item {
+      SpeedLimitCard(
+        title = "Wi-Fi Hotspot Limit",
+        subtitle = "Shared ceiling for wireless hotspot clients (ap0 / wlan)",
+        enabled = policy.hotspotEnabled,
+        limitKbps = policy.hotspotLimitKbps,
+        unit = unit,
+        masterEnabled = policy.masterEnabled,
+        onToggle = onToggleHotspot,
+        onLimitChange = onHotspotLimitChange,
+        onUnitToggle = onToggleUnit
+      )
+    }
+
+    // 5. USB Tethering Speed Limit
+    item {
+      SpeedLimitCard(
+        title = "USB Tethering Limit",
+        subtitle = "Shared ceiling for USB tethered computers (rndis0 / ncm0)",
+        enabled = policy.usbEnabled,
+        limitKbps = policy.usbLimitKbps,
+        unit = unit,
+        masterEnabled = policy.masterEnabled,
+        onToggle = onToggleUsb,
+        onLimitChange = onUsbLimitChange,
+        onUnitToggle = onToggleUnit
+      )
+    }
+  }
+}
+
+@Composable
+private fun CategoryBreakdownBar(breakdown: CategoryBreakdown) {
+  val segments = listOf(
+    Triple("PC", breakdown.pcBytes, Color(0xFF38BDF8)),
+    Triple("Phone", breakdown.phoneBytes, Color(0xFF34D399)),
+    Triple("Tablet", breakdown.tabletBytes, Color(0xFFA78BFA)),
+    Triple("Other", breakdown.otherBytes, Color(0xFFFBBF24)),
+    Triple("This Device", breakdown.thisDeviceBytes, Color(0xFF94A3B8))
+  )
+  val total = breakdown.totalBytes.coerceAtLeast(1L)
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(10.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+    ) {
+      for ((_, bytes, color) in segments) {
+        if (bytes > 0L) {
+          val weight = (bytes.toFloat() / total.toFloat()).coerceAtLeast(0.02f)
+          Box(
+            modifier = Modifier
+              .weight(weight)
+              .fillMaxSize()
+              .background(color)
+          )
+        }
+      }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      for ((label, bytes, color) in segments) {
+        if (bytes > 0L || label == "PC" || label == "Phone" || label == "Tablet" || label == "This Device") {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Box(
+                modifier = Modifier
+                  .size(10.dp)
+                  .clip(CircleShape)
+                  .background(color)
+              )
+              Spacer(Modifier.width(8.dp))
+              Text(label, style = MaterialTheme.typography.bodySmall)
+            }
+            Text(
+              text = SpeedFormat.formatBytes(bytes),
+              style = MaterialTheme.typography.bodySmall,
+              fontWeight = FontWeight.Medium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+        }
+      }
+    }
+  }
+}
