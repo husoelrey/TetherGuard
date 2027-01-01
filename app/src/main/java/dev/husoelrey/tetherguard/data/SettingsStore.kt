@@ -39,7 +39,8 @@ class SettingsStore(context: Context) {
       webUi = WebUiConfig(
         enabled = prefs.getBoolean("web_enabled", false),
         port = prefs.getInt("web_port", 8888).coerceIn(1024, 65535),
-        pin = defaultPin
+        pin = defaultPin,
+        requirePin = prefs.getBoolean("web_require_pin", false)
       )
     )
   }
@@ -62,6 +63,7 @@ class SettingsStore(context: Context) {
       .putBoolean("web_enabled", settings.webUi.enabled)
       .putInt("web_port", settings.webUi.port.coerceIn(1024, 65535))
       .putString("web_pin", settings.webUi.pin.ifBlank { "4829" })
+      .putBoolean("web_require_pin", settings.webUi.requirePin)
       .apply()
   }
 }

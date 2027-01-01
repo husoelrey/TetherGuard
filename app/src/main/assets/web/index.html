@@ -44,7 +44,7 @@
     </div>
   </div>
 
-  <div id="authCard" class="card">
+  <div id="authCard" class="card hidden">
     <div style="font-weight:600;margin-bottom:8px">Enter Access PIN</div>
     <div class="row">
       <input id="pinInput" type="password" inputmode="numeric" placeholder="PIN" style="flex:1">
@@ -97,6 +97,7 @@
 
 <script>
 let pin = localStorage.getItem('tg_pin') || '';
+let pinRequired = false;
 let state = null;
 let timer = null;
 
@@ -134,26 +135,32 @@ function fmtUptime(sec){
 }
 
 async function api(path, body){
-  const opts = {method: body ? 'POST' : 'GET', headers: {'X-TetherGuard-Pin': pin}};
+  const opts = {method: body ? 'POST' : 'GET', headers: {}};
+  if(pin) opts.headers['X-TetherGuard-Pin'] = pin;
   if(body){ opts.headers['Content-Type']='application/json'; opts.body=JSON.stringify(body); }
   const r = await fetch(path, opts);
-  if(r.status===401){ logout('Invalid PIN'); throw new Error('401'); }
+  if(r.status===401){ pinRequired = true; logout('Invalid PIN'); throw new Error('401'); }
   return r.json();
+}
+
+async function openDashboard(){
+  state = await api('/api/state');
+  document.getElementById('authCard').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  if(pinRequired){ document.getElementById('lockBtn').classList.remove('hidden'); }
+  else { document.getElementById('lockBtn').classList.add('hidden'); }
+  document.getElementById('authErr').textContent='';
+  render();
+  if(timer) clearInterval(timer);
+  timer = setInterval(refresh, 3000);
 }
 
 async function login(){
   pin = document.getElementById('pinInput').value.trim();
-  if(!pin) return;
+  if(pinRequired && !pin) return;
   try{
-    state = await api('/api/state');
-    localStorage.setItem('tg_pin', pin);
-    document.getElementById('authCard').classList.add('hidden');
-    document.getElementById('app').classList.remove('hidden');
-    document.getElementById('lockBtn').classList.remove('hidden');
-    document.getElementById('authErr').textContent='';
-    render();
-    if(timer) clearInterval(timer);
-    timer = setInterval(refresh, 3000);
+    if(pin) localStorage.setItem('tg_pin', pin);
+    await openDashboard();
   }catch(e){}
 }
 
@@ -168,8 +175,21 @@ function logout(msg){
 }
 
 async function refresh(){
-  if(!pin) return;
+  if(pinRequired && !pin) return;
   try{ state = await api('/api/state'); render(); }catch(e){}
+}
+
+async function boot(){
+  try{
+    const h = await fetch('/api/health').then(r => r.json());
+    pinRequired = !!h.pinRequired;
+    if(!pinRequired){
+      await openDashboard();
+      return;
+    }
+  }catch(e){}
+  document.getElementById('authCard').classList.remove('hidden');
+  if(pin){ document.getElementById('pinInput').value=pin; login(); }
 }
 
 async function patchPolicy(obj){
@@ -333,7 +353,7 @@ function render(){
 }
 
 document.getElementById('pinInput').addEventListener('keydown', e => { if(e.key==='Enter') login(); });
-if(pin){ document.getElementById('pinInput').value=pin; login(); }
+boot();
 </script>
 </body>
 </html>

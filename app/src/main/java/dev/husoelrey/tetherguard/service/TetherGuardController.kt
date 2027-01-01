@@ -32,7 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 interface WebServerBridge {
-  fun start(port: Int, pin: String): Boolean
+  fun start(port: Int, pin: String, requirePin: Boolean = false): Boolean
   fun stop()
   fun isRunning(): Boolean
 }
@@ -211,7 +211,7 @@ class TetherGuardController(
   private fun syncWebServer(settings: AppSettings) {
     val server = webServer ?: return
     if (settings.webUi.enabled) {
-      val started = server.start(settings.webUi.port, settings.webUi.pin)
+      val started = server.start(settings.webUi.port, settings.webUi.pin, settings.webUi.requirePin)
       _uiState.update { it.copy(diagnostics = it.diagnostics.copy(webServerRunning = started)) }
     } else {
       server.stop()

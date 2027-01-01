@@ -38,12 +38,15 @@ class LocalWebServer(
   private var activePort: Int = 8888
   @Volatile
   private var activePin: String = "4829"
+  @Volatile
+  private var requirePin: Boolean = false
 
   override fun isRunning(): Boolean = running.get()
 
   @Synchronized
-  override fun start(port: Int, pin: String): Boolean {
+  override fun start(port: Int, pin: String, requirePin: Boolean): Boolean {
     activePin = pin.ifBlank { "4829" }
+    this.requirePin = requirePin
     if (running.get() && activePort == port) {
       return true
     }
@@ -121,14 +124,16 @@ class LocalWebServer(
       }
 
       if (path == "/api/health") {
-        writeResponse(out, 200, "application/json", """{"ok":true,"app":"TetherGuard"}""")
+        writeResponse(out, 200, "application/json", """{"ok":true,"app":"TetherGuard","pinRequired":$requirePin}""")
         return
       }
 
-      val suppliedPin = headers["x-tetherguard-pin"].orEmpty()
-      if (!constantTimeEquals(suppliedPin, activePin)) {
-        writeResponse(out, 401, "application/json", """{"error":"Invalid PIN"}""")
-        return
+      if (requirePin) {
+        val suppliedPin = headers["x-tetherguard-pin"].orEmpty()
+        if (!constantTimeEquals(suppliedPin, activePin)) {
+          writeResponse(out, 401, "application/json", """{"error":"Invalid PIN"}""")
+          return
+        }
       }
 
       when {

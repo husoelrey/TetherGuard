@@ -158,7 +158,8 @@ data class QuotaConfig(
 data class WebUiConfig(
   val enabled: Boolean = false,
   val port: Int = 8888,
-  val pin: String = "4829"
+  val pin: String = "4829",
+  val requirePin: Boolean = false
 )
 
 data class AppSettings(

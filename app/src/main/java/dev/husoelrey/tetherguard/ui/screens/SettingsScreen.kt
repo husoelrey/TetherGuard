@@ -146,7 +146,7 @@ fun SettingsScreen(
             Column(modifier = Modifier.weight(1f)) {
               Text("Remote Web Dashboard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
               Text(
-                text = "Control speed limits and view device usage from your phone or PC browser (PIN-protected, LAN/Tailscale only)",
+                text = "Control speed limits and view modem telemetry from your browser (LAN/Tailscale only)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
               )
@@ -171,15 +171,26 @@ fun SettingsScreen(
               }
             }
 
+            ToggleRow(
+              title = "Require Access PIN",
+              subtitle = "Keep off for instant 1-tap access over Tailscale; turn on if sharing hotspot with untrusted guests",
+              checked = settings.webUi.requirePin,
+              onCheckedChange = { req ->
+                onUpdateSettings { it.copy(webUi = it.webUi.copy(requirePin = req)) }
+              }
+            )
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-              OutlinedTextField(
-                value = pinText,
-                onValueChange = { pinText = it.filter { c -> c.isDigit() }.take(8) },
-                singleLine = true,
-                label = { Text("Access PIN") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f)
-              )
+              if (settings.webUi.requirePin) {
+                OutlinedTextField(
+                  value = pinText,
+                  onValueChange = { pinText = it.filter { c -> c.isDigit() }.take(8) },
+                  singleLine = true,
+                  label = { Text("Access PIN") },
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  modifier = Modifier.weight(1f)
+                )
+              }
               OutlinedTextField(
                 value = portText,
                 onValueChange = { portText = it.filter { c -> c.isDigit() }.take(5) },
