@@ -185,6 +185,8 @@ class LocalWebServer(
         }
         if (obj.has("usbLimitKbps")) p = p.copy(usbLimitKbps = obj.getInt("usbLimitKbps").coerceIn(SpeedFormat.MIN_LIMIT_KBPS, SpeedFormat.MAX_LIMIT_KBPS))
         if (obj.has("ttlBypassEnabled")) p = p.copy(ttlBypassEnabled = obj.getBoolean("ttlBypassEnabled"))
+        if (obj.has("vpnShareEnabled")) p = p.copy(vpnShareEnabled = obj.getBoolean("vpnShareEnabled"))
+        if (obj.has("vpnShareKillSwitch")) p = p.copy(vpnShareKillSwitch = obj.getBoolean("vpnShareKillSwitch"))
         val unit = if (obj.has("speedUnit")) SpeedUnit.fromName(obj.getString("speedUnit")) else s.speedUnit
         s.copy(speedUnit = unit, policy = p)
       }
@@ -234,6 +236,8 @@ class LocalWebServer(
         .put("usbEnabled", p.usbEnabled)
         .put("usbLimitKbps", p.usbLimitKbps)
         .put("ttlBypassEnabled", p.ttlBypassEnabled)
+        .put("vpnShareEnabled", p.vpnShareEnabled)
+        .put("vpnShareKillSwitch", p.vpnShareKillSwitch)
     )
 
     val mb = state.monthBreakdown
@@ -268,6 +272,8 @@ class LocalWebServer(
         .put("uptimeSeconds", t.uptimeSeconds)
         .put("tailscaleIp", t.tailscaleIp ?: "")
         .put("hotspotActive", t.hotspotActive)
+        .put("activeVpnIface", t.activeVpnIface ?: "")
+        .put("vpnShareActive", t.vpnShareActive)
         .put("onlineClients", state.onlineDevices.size)
     )
 

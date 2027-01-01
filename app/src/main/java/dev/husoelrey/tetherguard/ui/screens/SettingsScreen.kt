@@ -286,6 +286,8 @@ fun SettingsScreen(
             DiagRow("iptables / ip6tables", "v4=${diag.iptablesAvailable} · v6=${diag.ip6tablesAvailable}")
             DiagRow("Upstream", diag.activeUpstreamIfaces.joinToString(", ").ifBlank { "None" })
             DiagRow("Tether Interfaces", diag.activeTetherIfaces.joinToString(", ").ifBlank { "None active" })
+            DiagRow("Active VPN", diag.activeVpnIface ?: "None")
+            DiagRow("VPN Hotspot Sharing", if (diag.vpnShareActive) "Active (table 66)" else if (settings.policy.vpnShareEnabled) "Waiting for VPN" else "Off")
             DiagRow("BPF Offload Disabled", diag.bpfOffloadDisabled.toString())
             DiagRow("Web Server", if (diag.webServerRunning) "Running (:${settings.webUi.port})" else "Stopped")
             diag.lastError?.let { DiagRow("Last Error", it) }

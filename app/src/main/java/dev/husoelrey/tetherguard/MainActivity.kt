@@ -154,6 +154,12 @@ private fun TetherGuardRootScreen(
         onUsbLimitChange = { kbps ->
           controller.updateSettings { it.copy(policy = it.policy.copy(usbLimitKbps = kbps)) }
         },
+        onToggleVpnShare = { on ->
+          controller.updateSettings { it.copy(policy = it.policy.copy(vpnShareEnabled = on)) }
+        },
+        onToggleVpnKillSwitch = { on ->
+          controller.updateSettings { it.copy(policy = it.policy.copy(vpnShareKillSwitch = on)) }
+        },
         onToggleUnit = {
           controller.updateSettings { s ->
             val next = if (s.speedUnit == SpeedUnit.MBPS) SpeedUnit.KBPS else SpeedUnit.MBPS

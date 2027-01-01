@@ -72,8 +72,13 @@ class TetherGuardController(
       refreshFromDatabaseOnly()
       val snap = engine.discoverSnapshot()
       lastSnapshot = snap
+      val vpnShareActive = _uiState.value.settings.policy.vpnShareEnabled && !snap.activeVpnIface.isNullOrBlank()
       val diag = engine.probeDiagnostics(snap, webServer?.isRunning() == true)
-      val tel = telemetryProbe.probe(snap)
+        .copy(vpnShareActive = vpnShareActive)
+      val tel = telemetryProbe.probe(snap).copy(
+        activeVpnIface = snap.activeVpnIface,
+        vpnShareActive = vpnShareActive
+      )
       lastTelemetrySampleMs = System.currentTimeMillis()
       _uiState.update { it.copy(diagnostics = diag, telemetry = tel) }
     }
@@ -309,13 +314,19 @@ class TetherGuardController(
     var totalClientTxDelta = 0L
 
     val shouldSampleTel = forceApply || (nowMs - lastTelemetrySampleMs >= 6_000L)
+    val vpnShareActive = settings.policy.vpnShareEnabled && !snapshot.activeVpnIface.isNullOrBlank()
     val latestTelemetry = if (shouldSampleTel) {
       lastTelemetrySampleMs = nowMs
-      telemetryProbe.probe(snapshot)
+      telemetryProbe.probe(snapshot).copy(
+        activeVpnIface = snapshot.activeVpnIface,
+        vpnShareActive = vpnShareActive
+      )
     } else {
       _uiState.value.telemetry.copy(
         tailscaleIp = snapshot.tailscaleIp,
-        hotspotActive = snapshot.hotspotIfaces.isNotEmpty()
+        hotspotActive = snapshot.hotspotIfaces.isNotEmpty(),
+        activeVpnIface = snapshot.activeVpnIface,
+        vpnShareActive = vpnShareActive
       )
     }
 
@@ -361,6 +372,7 @@ class TetherGuardController(
       val selfToday = todayUsage[UsageDatabase.THIS_DEVICE_KEY] ?: TrafficCounters()
       val selfMonth = monthUsage[UsageDatabase.THIS_DEVICE_KEY] ?: TrafficCounters()
       val diag = engine.probeDiagnostics(snapshot, webServer?.isRunning() == true).copy(
+        vpnShareActive = vpnShareActive,
         lastAppliedSummary = summarizePolicy(settings),
         lastError = lastError
       )
@@ -387,6 +399,7 @@ class TetherGuardController(
       val selfToday = todayUsage[UsageDatabase.THIS_DEVICE_KEY] ?: TrafficCounters()
       val selfMonth = monthUsage[UsageDatabase.THIS_DEVICE_KEY] ?: TrafficCounters()
       val diag = engine.probeDiagnostics(snapshot, webServer?.isRunning() == true).copy(
+        vpnShareActive = vpnShareActive,
         lastAppliedSummary = summarizePolicy(settings),
         lastError = lastError
       )
@@ -508,7 +521,7 @@ class TetherGuardController(
     val devSig = devices.filter { it.isOnline || it.isBlocked }
       .sortedBy { it.mac }
       .joinToString("|") { "${it.mac}:${it.ipAddress}:${it.ipv6Address}:${it.iface}:${it.isOnline}:${it.isBlocked}:${it.customLimitKbps}" }
-    return "${settings.policy}|${snapshot.activeUpstreamIfaces}|${snapshot.hotspotIfaces}|${snapshot.usbIfaces}|$devSig"
+    return "${settings.policy}|${snapshot.activeUpstreamIfaces}|${snapshot.hotspotIfaces}|${snapshot.usbIfaces}|${snapshot.activeVpnIface}:${snapshot.activeVpnHasIpv6}|$devSig"
   }
 
   private fun summarizePolicy(settings: AppSettings): String {
@@ -523,6 +536,9 @@ class TetherGuardController(
     }
     if (p.usbEnabled && p.usbLimitKbps > 0) {
       parts += "USB ${SpeedFormat.formatLimit(p.usbLimitKbps, settings.speedUnit)}"
+    }
+    if (p.vpnShareEnabled) {
+      parts += "VPN Share"
     }
     return if (parts.isEmpty()) "No active limits" else parts.joinToString(" · ")
   }

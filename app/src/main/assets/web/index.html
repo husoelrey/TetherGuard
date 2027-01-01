@@ -68,6 +68,19 @@
     <div class="card">
       <div class="row">
         <div>
+          <div style="font-weight:700">VPN Hotspot Sharing</div>
+          <div class="sub" style="margin:2px 0 0" id="vpnMeta">Route Hotspot &amp; USB clients through phone VPN</div>
+        </div>
+        <div class="row">
+          <button id="vpnKsBtn" class="hidden" onclick="toggleVpnKillSwitch()">Kill Switch: Off</button>
+          <button id="vpnShareBtn" onclick="toggleVpnShare()">VPN Share: Off</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div>
           <div style="font-weight:700">Live Speed &amp; Master Limit</div>
           <div class="sub" style="margin:2px 0 0" id="liveRate">DL 0 · UL 0</div>
         </div>
@@ -202,6 +215,8 @@ async function patchDevice(obj){
 }
 function toggleMaster(){ patchPolicy({masterEnabled: !state.policy.masterEnabled}); }
 function toggleTtl(){ patchPolicy({ttlBypassEnabled: !state.policy.ttlBypassEnabled}); }
+function toggleVpnShare(){ patchPolicy({vpnShareEnabled: !state.policy.vpnShareEnabled}); }
+function toggleVpnKillSwitch(){ patchPolicy({vpnShareKillSwitch: !state.policy.vpnShareKillSwitch}); }
 function toggleUnit(){ patchPolicy({speedUnit: state.speedUnit==='MBPS' ? 'KBPS' : 'MBPS'}); }
 
 function renderModemTelemetry(){
@@ -209,6 +224,33 @@ function renderModemTelemetry(){
   const ttlBtn = document.getElementById('ttlBtn');
   ttlBtn.textContent = state.policy.ttlBypassEnabled ? 'TTL 65: ON' : 'TTL 65: Off';
   ttlBtn.className = state.policy.ttlBypassEnabled ? 'pri' : '';
+
+  const vpnBtn = document.getElementById('vpnShareBtn');
+  const vpnKsBtn = document.getElementById('vpnKsBtn');
+  const vpnOn = !!state.policy.vpnShareEnabled;
+  const ksOn = !!state.policy.vpnShareKillSwitch;
+  const vpnIf = t.activeVpnIface || '';
+  vpnBtn.textContent = vpnOn ? (vpnIf ? `VPN Share: ${vpnIf}` : 'VPN Share: ON') : 'VPN Share: Off';
+  vpnBtn.className = vpnOn ? 'pri' : '';
+  if (vpnOn) {
+    vpnKsBtn.classList.remove('hidden');
+    vpnKsBtn.textContent = ksOn ? 'Kill Switch: ON' : 'Kill Switch: Off';
+    vpnKsBtn.className = ksOn ? 'err' : '';
+  } else {
+    vpnKsBtn.classList.add('hidden');
+  }
+  const vpnMeta = document.getElementById('vpnMeta');
+  if (vpnOn && vpnIf) {
+    vpnMeta.textContent = `Active: routing Hotspot & USB clients via ${vpnIf} (table 66 + IPv6 leak guard)`;
+  } else if (vpnOn && ksOn) {
+    vpnMeta.textContent = 'No active VPN — tethered clients blocked by Kill Switch';
+  } else if (vpnOn) {
+    vpnMeta.textContent = 'Waiting for phone VPN tunnel (connect Proton / WireGuard / Mullvad)';
+  } else if (vpnIf) {
+    vpnMeta.textContent = `VPN ${vpnIf} detected · Off (clients bypass VPN)`;
+  } else {
+    vpnMeta.textContent = 'Route Wi-Fi Hotspot & USB clients through phone VPN';
+  }
 
   const tsText = t.tailscaleIp ? `Tailscale ${t.tailscaleIp}` : 'Local only';
   document.getElementById('modemMeta').textContent =

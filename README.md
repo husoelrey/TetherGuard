@@ -20,10 +20,14 @@ Turn a rooted Android phone into a controllable portable 4G/5G router with kerne
 - **Persistent Quota & Per-Device Usage Tracking**
   - Dedicated `TG_ACCT_FWD` chains (`iptables` + `ip6tables`) with SQLite delta accumulation that survives hotspot toggles and reboots.
   - Monthly billing-cycle quota bar (e.g., 80 GB with custom reset day) plus category breakdown including **This Device** traffic.
+- **VPN Hotspot Sharing (Root Policy Routing)**
+  - Routes Wi-Fi Hotspot (`ap0`/`wlan*`) and USB Tethering (`rndis0`/`ncm0`) client traffic through the phone's active VPN tunnel (`tun*`, `wg*`, `ppp*`, or Tailscale Exit Node) via policy routing table `66` (`pref 6590`/`6600`), `iptables` `MASQUERADE`, and `TCPMSS` clamping.
+  - Automatic IPv6 leak protection when the active VPN is IPv4-only, plus an optional **VPN Kill Switch** that blocks tethered clients if the VPN drops.
+  - Automatically distinguishes native root `tailscale0` management tunnels from internet VPN tunnels so SSH/Web UI stays reachable without misrouting hotspot traffic.
 - **Embedded Remote Web Dashboard (Optional, Off by Default)**
-  - Zero-dependency embedded HTTP server (`:8888`) protected by an access PIN.
+  - Zero-dependency embedded HTTP server (`:8888`) with optional PIN protection (disabled by default for instant Tailscale access).
   - Enforces private LAN / Hotspot / Tailscale (`100.64.0.0/10`) client IP filtering — rejects public internet clients.
-  - View live rates, monthly quota, device breakdown, adjust sliders/exact limits, and block/unblock devices from another phone or PC browser.
+  - View modem telemetry (battery, temperature, LTE band, `RSRP`/`SINR`, RAM, uptime), live rates, monthly quota, device breakdown, toggle `TTL=65` and **VPN Hotspot Sharing / Kill Switch**, adjust sliders/exact limits, and block/unblock devices from another phone or PC browser.
 - **Clean & Zero-Residue Kernel Management**
   - Single persistent `su` session (Magisk, KernelSU, APatch compatible).
   - Dedicated `TG_*` chains and `prio 100` ingress filters; stopping the monitor cleans all rules without touching Android's system firewall or `clsact` rules.

@@ -63,6 +63,8 @@ fun OverviewScreen(
   onHotspotLimitChange: (Int) -> Unit,
   onToggleUsb: (Boolean) -> Unit,
   onUsbLimitChange: (Int) -> Unit,
+  onToggleVpnShare: (Boolean) -> Unit,
+  onToggleVpnKillSwitch: (Boolean) -> Unit,
   onToggleUnit: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -179,6 +181,18 @@ fun OverviewScreen(
         telemetry = state.telemetry,
         onlineClients = state.onlineDevices.size,
         ttlEnabled = policy.ttlBypassEnabled
+      )
+    }
+
+    // 1c. VPN Hotspot Sharing Card
+    item {
+      VpnShareCard(
+        vpnShareEnabled = policy.vpnShareEnabled,
+        killSwitchEnabled = policy.vpnShareKillSwitch,
+        activeVpnIface = state.diagnostics.activeVpnIface,
+        tetherActive = state.diagnostics.activeTetherIfaces.isNotEmpty(),
+        onToggleVpnShare = onToggleVpnShare,
+        onToggleKillSwitch = onToggleVpnKillSwitch
       )
     }
 
@@ -384,6 +398,106 @@ private fun ModemHealthCard(
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
       )
+    }
+  }
+}
+
+@Composable
+private fun VpnShareCard(
+  vpnShareEnabled: Boolean,
+  killSwitchEnabled: Boolean,
+  activeVpnIface: String?,
+  tetherActive: Boolean,
+  onToggleVpnShare: (Boolean) -> Unit,
+  onToggleKillSwitch: (Boolean) -> Unit
+) {
+  val statusText = when {
+    vpnShareEnabled && !activeVpnIface.isNullOrBlank() && tetherActive ->
+      "Routing Hotspot & USB traffic via $activeVpnIface"
+    vpnShareEnabled && !activeVpnIface.isNullOrBlank() ->
+      "VPN $activeVpnIface ready (waiting for Hotspot/USB)"
+    vpnShareEnabled && killSwitchEnabled ->
+      "No active VPN — tethered internet blocked (Kill Switch)"
+    vpnShareEnabled ->
+      "No active VPN detected (connect a VPN app to route clients)"
+    !activeVpnIface.isNullOrBlank() ->
+      "VPN $activeVpnIface detected · Off (clients use direct data)"
+    else ->
+      "Route Wi-Fi Hotspot & USB clients through phone's active VPN"
+  }
+  val badgeText = when {
+    vpnShareEnabled && !activeVpnIface.isNullOrBlank() -> "VIA $activeVpnIface"
+    vpnShareEnabled && killSwitchEnabled -> "KILL SWITCH"
+    vpnShareEnabled -> "WAITING"
+    else -> "OFF"
+  }
+
+  Card(
+    shape = RoundedCornerShape(22.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+  ) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "VPN Hotspot Sharing",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold
+            )
+            Text(
+              text = badgeText,
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = if (vpnShareEnabled && !activeVpnIface.isNullOrBlank()) {
+                MaterialTheme.colorScheme.primary
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              }
+            )
+          }
+          Text(
+            text = statusText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(
+          checked = vpnShareEnabled,
+          onCheckedChange = onToggleVpnShare
+        )
+      }
+
+      if (vpnShareEnabled) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "VPN Kill Switch",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Medium
+            )
+            Text(
+              text = "Block hotspot clients if the VPN drops so your real IP never leaks",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+          Spacer(Modifier.width(8.dp))
+          Switch(
+            checked = killSwitchEnabled,
+            onCheckedChange = onToggleKillSwitch
+          )
+        }
+      }
     }
   }
 }
