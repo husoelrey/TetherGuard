@@ -94,7 +94,25 @@
           <div style="font-weight:700">Monthly Quota</div>
           <div class="sub" style="margin:2px 0 0" id="quotaText">0 / 80 GB</div>
         </div>
-        <div class="val" id="quotaPct">0%</div>
+        <div class="row">
+          <button onclick="toggleQuotaEdit()" id="quotaEditBtn">Edit</button>
+          <button class="err" onclick="resetUsage()">Reset</button>
+          <div class="val" id="quotaPct">0%</div>
+        </div>
+      </div>
+      <div id="quotaEditor" class="hidden" style="margin-top:10px;padding-top:10px;border-top:1px solid #223148">
+        <div class="chips">
+          <button onclick="setQuotaPreset(20)">20 GB</button>
+          <button onclick="setQuotaPreset(50)">50 GB</button>
+          <button onclick="setQuotaPreset(80)">80 GB</button>
+          <button onclick="setQuotaPreset(100)">100 GB</button>
+          <button onclick="setQuotaPreset(200)">200 GB</button>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <input id="quotaGbIn" type="number" step="any" min="0.5" max="5000" placeholder="Quota GB" style="flex:1;min-width:110px">
+          <input id="quotaDayIn" type="number" min="1" max="28" placeholder="Reset Day (1-28)" style="width:140px">
+          <button class="pri" onclick="saveQuota()">Save</button>
+        </div>
       </div>
       <div class="bar"><div class="fill" id="quotaFill" style="width:0%"></div></div>
       <div class="sub" style="margin:0" id="catBreakdown"></div>
@@ -218,6 +236,33 @@ function toggleTtl(){ patchPolicy({ttlBypassEnabled: !state.policy.ttlBypassEnab
 function toggleVpnShare(){ patchPolicy({vpnShareEnabled: !state.policy.vpnShareEnabled}); }
 function toggleVpnKillSwitch(){ patchPolicy({vpnShareKillSwitch: !state.policy.vpnShareKillSwitch}); }
 function toggleUnit(){ patchPolicy({speedUnit: state.speedUnit==='MBPS' ? 'KBPS' : 'MBPS'}); }
+
+function toggleQuotaEdit(){
+  const ed = document.getElementById('quotaEditor');
+  const opening = ed.classList.contains('hidden');
+  ed.classList.toggle('hidden');
+  if (opening && state) {
+    document.getElementById('quotaGbIn').value = state.monthlyQuotaGb;
+    document.getElementById('quotaDayIn').value = state.quotaResetDay || 1;
+  }
+}
+function setQuotaPreset(gb){
+  document.getElementById('quotaGbIn').value = gb;
+}
+async function saveQuota(){
+  const gb = parseFloat(document.getElementById('quotaGbIn').value);
+  const day = parseInt(document.getElementById('quotaDayIn').value, 10);
+  if (isNaN(gb) || gb <= 0) return;
+  const safeDay = isNaN(day) ? (state.quotaResetDay || 1) : Math.min(28, Math.max(1, day));
+  state = await api('/api/quota', {monthlyLimitGb: gb, resetDayOfMonth: safeDay});
+  document.getElementById('quotaEditor').classList.add('hidden');
+  render();
+}
+async function resetUsage(){
+  if (!confirm('Reset all daily and monthly usage counters to 0 B?')) return;
+  await api('/api/usage/reset', {});
+  setTimeout(refresh, 400);
+}
 
 function renderModemTelemetry(){
   const t = state.telemetry || {};
@@ -358,7 +403,7 @@ function render(){
 
   const limitB = Math.max(1, state.monthlyQuotaGb * 1073741824);
   const pct = Math.min(100, Math.round((state.monthTotalBytes/limitB)*100));
-  document.getElementById('quotaText').textContent = `${fmtBytes(state.monthTotalBytes)} of ${state.monthlyQuotaGb} GB · ${state.daysUntilReset}d left`;
+  document.getElementById('quotaText').textContent = `${fmtBytes(state.monthTotalBytes)} of ${state.monthlyQuotaGb} GB · ${state.daysUntilReset}d left (Day ${state.quotaResetDay || 1})`;
   document.getElementById('quotaPct').textContent = pct+'%';
   document.getElementById('quotaFill').style.width = pct+'%';
   const b = state.breakdown;

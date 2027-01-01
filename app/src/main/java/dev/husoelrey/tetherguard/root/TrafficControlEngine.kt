@@ -407,6 +407,13 @@ class TrafficControlEngine(
     return parseAccountingCounters(res.stdout)
   }
 
+  suspend fun zeroAccountingCounters() {
+    shell.exec(
+      "iptables -Z $CHAIN_ACCT 2>/dev/null || true; " +
+        "ip6tables -Z $CHAIN_ACCT 2>/dev/null || true"
+    )
+  }
+
   suspend fun applyPolicy(
     policy: SpeedPolicy,
     snapshot: InterfaceSnapshot,

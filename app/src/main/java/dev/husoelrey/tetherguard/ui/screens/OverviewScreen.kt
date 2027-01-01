@@ -19,18 +19,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,10 +73,14 @@ fun OverviewScreen(
   onUsbLimitChange: (Int) -> Unit,
   onToggleVpnShare: (Boolean) -> Unit,
   onToggleVpnKillSwitch: (Boolean) -> Unit,
+  onUpdateQuota: (Double, Int) -> Unit,
+  onResetUsage: () -> Unit,
   onToggleUnit: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   var showToday by remember { mutableStateOf(false) }
+  var showQuotaDialog by remember { mutableStateOf(false) }
+  var showResetConfirm by remember { mutableStateOf(false) }
   val unit = state.settings.speedUnit
   val policy = state.settings.policy
   val quota = state.settings.quota
@@ -214,24 +226,32 @@ fun OverviewScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
           ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = "Monthly Quota",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
               )
               Text(
-                text = "${SpeedFormat.formatBytes(usedMonth)} of ${String.format(Locale.US, "%.0f", quota.monthlyLimitGb)} GB · $daysLeft days left",
+                text = "${SpeedFormat.formatBytes(usedMonth)} of ${String.format(Locale.US, "%.0f", quota.monthlyLimitGb)} GB · $daysLeft days left (Day ${quota.resetDayOfMonth})",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
               )
             }
-            Text(
-              text = "$pct%",
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-              color = if (ratio > 0.85f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              IconButton(onClick = { showQuotaDialog = true }) {
+                Icon(Icons.Rounded.Edit, contentDescription = "Edit Quota", modifier = Modifier.size(20.dp))
+              }
+              IconButton(onClick = { showResetConfirm = true }) {
+                Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset Usage", modifier = Modifier.size(20.dp))
+              }
+              Text(
+                text = "$pct%",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = if (ratio > 0.85f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+              )
+            }
           }
 
           Spacer(Modifier.height(10.dp))
@@ -330,6 +350,86 @@ fun OverviewScreen(
         onUnitToggle = onToggleUnit
       )
     }
+  }
+
+  if (showQuotaDialog) {
+    var gbInput by remember(quota.monthlyLimitGb) {
+      mutableStateOf(
+        if (quota.monthlyLimitGb == quota.monthlyLimitGb.toInt().toDouble()) {
+          quota.monthlyLimitGb.toInt().toString()
+        } else {
+          String.format(Locale.US, "%.1f", quota.monthlyLimitGb)
+        }
+      )
+    }
+    var dayInput by remember(quota.resetDayOfMonth) {
+      mutableStateOf(quota.resetDayOfMonth.toString())
+    }
+    AlertDialog(
+      onDismissRequest = { showQuotaDialog = false },
+      title = { Text("Edit Monthly Quota") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          OutlinedTextField(
+            value = gbInput,
+            onValueChange = { gbInput = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
+            singleLine = true,
+            label = { Text("Monthly Limit (GB)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth()
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(20, 50, 80, 100, 200).forEach { preset ->
+              FilterChip(
+                selected = gbInput == preset.toString(),
+                onClick = { gbInput = preset.toString() },
+                label = { Text("${preset}G") }
+              )
+            }
+          }
+          OutlinedTextField(
+            value = dayInput,
+            onValueChange = { dayInput = it.filter { c -> c.isDigit() }.take(2) },
+            singleLine = true,
+            label = { Text("Billing Reset Day (1-28)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth()
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            val gb = gbInput.toDoubleOrNull()?.coerceIn(0.5, 5000.0) ?: quota.monthlyLimitGb
+            val day = dayInput.toIntOrNull()?.coerceIn(1, 28) ?: quota.resetDayOfMonth
+            onUpdateQuota(gb, day)
+            showQuotaDialog = false
+          }
+        ) { Text("Save") }
+      },
+      dismissButton = {
+        TextButton(onClick = { showQuotaDialog = false }) { Text("Cancel") }
+      }
+    )
+  }
+
+  if (showResetConfirm) {
+    AlertDialog(
+      onDismissRequest = { showResetConfirm = false },
+      title = { Text("Reset Usage Counters?") },
+      text = { Text("This sets today and monthly traffic totals for this phone and all devices back to 0 B. Saved device names and limits are kept.") },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onResetUsage()
+            showResetConfirm = false
+          }
+        ) { Text("Reset to 0") }
+      },
+      dismissButton = {
+        TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }
+      }
+    )
   }
 }
 

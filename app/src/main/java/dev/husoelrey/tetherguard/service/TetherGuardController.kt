@@ -196,12 +196,28 @@ class TetherGuardController(
     }
   }
 
+  fun updateQuota(monthlyLimitGb: Double, resetDayOfMonth: Int) {
+    val safeGb = monthlyLimitGb.coerceIn(0.5, 5000.0)
+    val safeDay = resetDayOfMonth.coerceIn(1, 28)
+    updateSettings { s ->
+      s.copy(quota = s.quota.copy(monthlyLimitGb = safeGb, resetDayOfMonth = safeDay))
+    }
+    scope.launch {
+      syncMutex.withLock {
+        refreshFromDatabaseOnly()
+      }
+    }
+  }
+
   fun resetUsageHistory() {
     scope.launch {
       syncMutex.withLock {
         db.clearUsageHistory()
+        engine.zeroAccountingCounters()
         lastDeviceCounters = emptyMap()
         lastUpstreamCounters = emptyMap()
+        lastSampleTimeMs = 0L
+        refreshFromDatabaseOnly()
       }
       pollOnce(forceApply = false)
     }

@@ -157,6 +157,18 @@ class LocalWebServer(
             writeResponse(out, 400, "application/json", JSONObject().put("error", err).toString())
           }
         }
+        method == "POST" && path == "/api/quota" -> {
+          val err = applyQuotaPatch(body)
+          if (err == null) {
+            writeResponse(out, 200, "application/json; charset=utf-8", serializeState(controller.uiState.value))
+          } else {
+            writeResponse(out, 400, "application/json", JSONObject().put("error", err).toString())
+          }
+        }
+        method == "POST" && path == "/api/usage/reset" -> {
+          controller.resetUsageHistory()
+          writeResponse(out, 200, "application/json; charset=utf-8", serializeState(controller.uiState.value))
+        }
         else -> {
           writeResponse(out, 404, "application/json", """{"error":"Not found"}""")
         }
@@ -196,6 +208,19 @@ class LocalWebServer(
     }
   }
 
+  private fun applyQuotaPatch(body: String): String? {
+    return try {
+      val obj = JSONObject(body)
+      val cur = controller.uiState.value.settings.quota
+      val gb = if (obj.has("monthlyLimitGb")) obj.getDouble("monthlyLimitGb") else cur.monthlyLimitGb
+      val day = if (obj.has("resetDayOfMonth")) obj.getInt("resetDayOfMonth") else cur.resetDayOfMonth
+      controller.updateQuota(gb, day)
+      null
+    } catch (e: Exception) {
+      e.message ?: "Bad request"
+    }
+  }
+
   private fun applyDevicePatch(body: String): String? {
     return try {
       val obj = JSONObject(body)
@@ -222,6 +247,7 @@ class LocalWebServer(
     root.put("monthTotalBytes", state.monthTotalBytes)
     root.put("todayTotalBytes", state.todayTotalBytes)
     root.put("monthlyQuotaGb", state.settings.quota.monthlyLimitGb)
+    root.put("quotaResetDay", state.settings.quota.resetDayOfMonth)
     root.put("daysUntilReset", BillingCycleUtil.daysUntilReset(state.settings.quota.resetDayOfMonth))
 
     val p = state.settings.policy
