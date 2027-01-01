@@ -219,10 +219,31 @@ data class CategoryBreakdown(
   val totalBytes: Long get() = pcBytes + phoneBytes + tabletBytes + otherBytes + thisDeviceBytes
 }
 
+data class ModemTelemetry(
+  val batteryLevel: Int = -1,
+  val batteryTempC: Double = 0.0,
+  val batteryVoltageMv: Int = 0,
+  val chargingSource: String = "Battery",
+  val operatorName: String = "",
+  val simState: String = "",
+  val networkType: String = "",
+  val lteBand: String = "",
+  val rsrpDbm: Int? = null,
+  val rsrqDb: Int? = null,
+  val sinrDb: Int? = null,
+  val signalBars: Int = 0,
+  val memUsedMb: Int = 0,
+  val memTotalMb: Int = 0,
+  val uptimeSeconds: Long = 0L,
+  val tailscaleIp: String? = null,
+  val hotspotActive: Boolean = false
+)
+
 data class TetherGuardUiState(
   val serviceRunning: Boolean = false,
   val settings: AppSettings = AppSettings(),
   val diagnostics: EngineDiagnostics = EngineDiagnostics(),
+  val telemetry: ModemTelemetry = ModemTelemetry(),
   val devices: List<TrackedDevice> = emptyList(),
   val thisDeviceToday: TrafficCounters = TrafficCounters(),
   val thisDeviceMonth: TrafficCounters = TrafficCounters(),
